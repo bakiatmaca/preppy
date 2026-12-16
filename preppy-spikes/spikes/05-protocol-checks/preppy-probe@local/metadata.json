@@ -1,0 +1,6 @@
+{
+  "uuid": "preppy-probe@local",
+  "name": "Preppy Probe",
+  "description": "Spike 05: exports a probe interface on the shell's session connection. WhoAmI reports the caller's pid and /proc/<pid>/exe; Rects reports frame rects and monitor geometry. Does not enforce caller checks.",
+  "shell-version": ["51"]
+}

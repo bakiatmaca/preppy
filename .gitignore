@@ -1,0 +1,10 @@
+# Each project keeps its own .gitignore (preppy/, preppy-shell-extension/,
+# preppy-spikes/); this file holds only what applies to the whole repository.
+
+# Editor and OS files
+*.swp
+*~
+.DS_Store
+
+# Local Claude Code settings (every level)
+.claude/settings.local.json

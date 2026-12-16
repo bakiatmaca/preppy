@@ -1,0 +1,10 @@
+logs/
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+.claude/tests-locked
+
+
+# make dist output
+/preppy-shell-extension-*.tar.gz

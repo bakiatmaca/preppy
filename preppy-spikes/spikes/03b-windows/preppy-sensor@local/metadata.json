@@ -1,0 +1,6 @@
+{
+    "uuid": "preppy-sensor@local",
+    "name": "Preppy Sensor",
+    "description": "Disposable spike (03b): one JSON line per window event.",
+    "shell-version": ["51"]
+}

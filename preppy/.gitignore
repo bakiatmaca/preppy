@@ -1,0 +1,21 @@
+logs/
+
+# Binaries built in the repository root (go build ./cmd/...)
+/preppy
+/preppyd
+/bin/
+
+# Test and coverage output
+*.test
+*.out
+coverage.*
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+.claude/tests-locked
+
+# make dist output
+/preppy-*.tar.gz
+/.dist/
+/vendor/

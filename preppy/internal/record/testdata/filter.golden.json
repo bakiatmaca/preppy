@@ -1,0 +1,73 @@
+{
+  "windows": [
+    {
+      "order": 1,
+      "stable_sequence": 3,
+      "stacking_index": 0,
+      "app_id": "org.gnome.TextEditor.desktop",
+      "gtk_application_id": null,
+      "sandboxed_app_id": null,
+      "client_type": "WAYLAND",
+      "frame_rect": {
+        "x": 0,
+        "y": 32,
+        "width": 800,
+        "height": 600
+      },
+      "monitor": {
+        "connector": "Virtual-1",
+        "vendor": "RHT",
+        "product": "QEMU Monitor",
+        "serial": "0x00000000"
+      },
+      "workspace": 0,
+      "on_all_workspaces": false,
+      "maximize_flags": 0,
+      "fullscreen": false,
+      "minimized": false,
+      "above": false,
+      "has_focus": true,
+      "pid": 30,
+      "process": {
+        "pid": 30,
+        "start_time": 777,
+        "argv": [
+          "gnome-text-editor"
+        ],
+        "serial_unmapped": null,
+        "cwd": "/home/u",
+        "env": {
+          "LANG": "tr_TR.UTF-8"
+        },
+        "terminals": null,
+        "terminals_ambiguous": false
+      },
+      "locations": null,
+      "locations_ambiguous": false
+    }
+  ],
+  "monitors": [
+    {
+      "connector": "Virtual-1",
+      "vendor": "RHT",
+      "product": "QEMU Monitor",
+      "serial": "0x00000000",
+      "logical": {
+        "x": 0,
+        "y": 0,
+        "width": 1536,
+        "height": 864,
+        "scale": 1.25,
+        "transform": 0,
+        "primary": true
+      }
+    },
+    {
+      "connector": "Virtual-2",
+      "vendor": "RHT",
+      "product": "QEMU Monitor",
+      "serial": "",
+      "logical": null
+    }
+  ]
+}

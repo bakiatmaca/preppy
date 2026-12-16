@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Command preppyd is the preppy daemon, run as a systemd user service.
+//
+//	preppyd             serve on the session bus
+//	preppyd --version   print the version and exit
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+
+	"github.com/bakiatmaca/preppy/preppy/internal/bus"
+	"github.com/bakiatmaca/preppy/preppy/internal/daemon"
+	"github.com/bakiatmaca/preppy/preppy/internal/display"
+	"github.com/bakiatmaca/preppy/preppy/internal/filemanager"
+	"github.com/bakiatmaca/preppy/preppy/internal/launch"
+	"github.com/bakiatmaca/preppy/preppy/internal/record"
+	"github.com/bakiatmaca/preppy/preppy/internal/resolve"
+	"github.com/bakiatmaca/preppy/preppy/internal/service"
+	"github.com/bakiatmaca/preppy/preppy/internal/shellclient"
+	"github.com/bakiatmaca/preppy/preppy/internal/version"
+)
+
+// devFlags holds development-only flags (e.g. --check-extension) that files
+// built with the devtools tag add in init(). It is empty in the shipped
+// binary. Each function runs the flag and returns the exit code.
+var devFlags = map[string]func() int{}
+
+func main() {
+	var err error
+	switch {
+	case len(os.Args) == 2 && devFlags[os.Args[1]] != nil:
+		os.Exit(devFlags[os.Args[1]]())
+	case len(os.Args) == 2 && os.Args[1] == "--version":
+		err = run(os.Stdout)
+	case len(os.Args) == 1:
+		err = serve()
+	default:
+		fmt.Fprintln(os.Stderr, "usage: preppyd [--version]")
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "preppyd:", err)
+		os.Exit(1)
+	}
+}
+
+func run(w io.Writer) error {
+	_, err := fmt.Fprintf(w, "preppyd %s\n", version.Version)
+	return err
+}
+
+// serve takes the daemon's bus name and publishes its interface until it is
+// stopped (SIGTERM, SIGINT) or the bus connection closes. If the name cannot
+// be taken it returns an error and the daemon exits.
+func serve() error {
+	conn, err := bus.ConnectSession()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if err := service.Start(conn, newRecorder(conn), newRestorer(conn)); err != nil {
+		return err
+	}
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	select {
+	case <-sig:
+		return nil
+	case <-conn.Context().Done():
+		return fmt.Errorf("session bus connection closed")
+	}
+}
+
+// newRecorder wires the recording state machine to the real world: the
+// extension over conn, /proc, /dev, Mutter DisplayConfig, Nautilus and the
+// user's config directory (specs/record T-208).
+func newRecorder(conn *dbus.Conn) *daemon.Recorder {
+	caller := bus.ConnCaller{Conn: conn}
+	return daemon.NewRecorder(daemon.New(shellclient.New(conn), selfExe()), daemon.RecorderDeps{
+		Proc: os.DirFS("/proc"),
+		Dev:  os.DirFS("/dev"),
+		Monitors: func(ctx context.Context) ([]record.Monitor, string) {
+			return display.Monitors(ctx, caller)
+		},
+		Locations: func(ctx context.Context) (map[string][]string, string) {
+			return filemanager.Locations(ctx, caller)
+		},
+		Getenv:    os.Getenv,
+		Now:       time.Now,
+		Write:     record.Write,
+		SerialKey: machineID(),
+	})
+}
+
+// machineID is the key of the monitor serial hash (record.HashSerial): the
+// contents of /etc/machine-id, or an empty key if it cannot be read (the
+// serial is still not stored in clear).
+func machineID() []byte {
+	b, err := os.ReadFile("/etc/machine-id")
+	if err != nil {
+		return nil
+	}
+	return bytes.TrimSpace(b)
+}
+
+// selfExe is the daemon's /proc/self/exe, shown when the extension rejects
+// the daemon (FR-109 c).
+func selfExe() string {
+	p, err := os.Readlink("/proc/self/exe")
+	if err != nil {
+		return "?"
+	}
+	return p
+}
+
+// newRestorer wires the restore (specs/restore T-310): the extension over
+// conn, the .desktop files under /, DisplayConfig, and launching in the
+// session environment preppyd was started with (the systemd user manager's).
+func newRestorer(conn *dbus.Conn) *daemon.Restorer {
+	caller := bus.ConnCaller{Conn: conn}
+	shell := shellclient.New(conn)
+	env := resolve.Env{
+		Getenv: os.Getenv,
+		Root:   os.DirFS("/"),
+		LookPath: func(p string) bool {
+			_, err := exec.LookPath(p)
+			return err == nil
+		},
+	}
+	return daemon.NewRestorer(daemon.New(shell, selfExe()), shell, daemon.RestorerDeps{
+		Getenv:   os.Getenv,
+		ReadFile: record.ReadFile,
+		Resolve:  func(w record.Window) resolve.Launch { return resolve.Resolve(w, env) },
+		Monitors: func(ctx context.Context) ([]record.Monitor, string) {
+			return display.Monitors(ctx, caller)
+		},
+		Launcher:                launch.New(caller, os.Environ()),
+		WorkspacesOnlyOnPrimary: daemon.WorkspacesOnlyOnPrimary(os.Environ()),
+		Now:                     time.Now,
+		Sleep:                   time.Sleep,
+		SerialKey:               machineID(),
+	})
+}

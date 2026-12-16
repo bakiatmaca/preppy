@@ -1,0 +1,6 @@
+{
+  "uuid": "preppy-closer@local",
+  "name": "Preppy Closer",
+  "description": "Spike 04 test helper: on enable() closes the Text Editor window with the lowest stable_sequence (Meta.Window.delete). Not part of the model.",
+  "shell-version": ["51"]
+}

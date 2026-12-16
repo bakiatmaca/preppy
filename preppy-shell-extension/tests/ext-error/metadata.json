@@ -1,0 +1,7 @@
+{
+    "uuid": "preppy@bakiatmaca.github.io",
+    "name": "Preppy",
+    "description": "Test variant (T-041): enable() throws PREPPY-TEST-ERROR. Installed only into the nested XDG_DATA_HOME.",
+    "shell-version": ["51"],
+    "url": "https://github.com/bakiatmaca/preppy"
+}

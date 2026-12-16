@@ -1,0 +1,64 @@
+{
+  "windows": [
+    {
+      "order": 1,
+      "stable_sequence": 1,
+      "stacking_index": 0,
+      "app_id": null,
+      "gtk_application_id": null,
+      "sandboxed_app_id": null,
+      "client_type": "X11",
+      "frame_rect": {
+        "x": -10,
+        "y": 20,
+        "width": 0,
+        "height": 0
+      },
+      "monitor": null,
+      "workspace": null,
+      "on_all_workspaces": true,
+      "maximize_flags": 1,
+      "fullscreen": true,
+      "minimized": true,
+      "above": true,
+      "has_focus": false,
+      "pid": null,
+      "process": null,
+      "locations": null,
+      "locations_ambiguous": false
+    },
+    {
+      "order": 2,
+      "stable_sequence": 2,
+      "stacking_index": 0,
+      "app_id": "x.desktop",
+      "gtk_application_id": null,
+      "sandboxed_app_id": "org.example.Flat",
+      "client_type": null,
+      "frame_rect": {
+        "x": 0,
+        "y": 32,
+        "width": 800,
+        "height": 600
+      },
+      "monitor": {
+        "connector": "Virtual-1",
+        "vendor": "RHT",
+        "product": "QEMU Monitor",
+        "serial": "0x00000000"
+      },
+      "workspace": 0,
+      "on_all_workspaces": false,
+      "maximize_flags": 0,
+      "fullscreen": false,
+      "minimized": false,
+      "above": false,
+      "has_focus": false,
+      "pid": 42,
+      "process": null,
+      "locations": null,
+      "locations_ambiguous": false
+    }
+  ],
+  "monitors": null
+}

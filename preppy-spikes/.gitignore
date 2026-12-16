@@ -1,0 +1,9 @@
+# Spike binaries (build with CGO_ENABLED=0 go build in the spike directory)
+/spikes/01-proc-connector/procconn
+/spikes/02-launch-paths/launchwatch
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Raw experiment output stays local (spikes/*/raw/)
+raw/

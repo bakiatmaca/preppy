@@ -1,0 +1,27 @@
+{
+  "comment": "AC-303, AC-306b, AC-310: recorded on eDP-1 + HDMI-1; HDMI-1 is gone, eDP-1 changed resolution; Files is already open; one app has no .desktop; a terminal falls back to home.",
+  "recording": {
+    "schema_version": 2,
+    "recorded_at": "2026-12-14T10:00:00Z",
+    "windows": [
+      {"order": 1, "stable_sequence": 10, "stacking_index": 2, "app_id": "org.gnome.TextEditor.desktop", "gtk_application_id": null, "sandboxed_app_id": null, "wm_class": null, "client_type": "wayland", "frame_rect": {"x": 100, "y": 50, "width": 800, "height": 600}, "monitor": {"connector": "eDP-1", "vendor": "BOE", "product": "0x0bca", "serial": "0x00000000"}, "workspace": 0, "on_all_workspaces": false, "maximize_flags": 0, "fullscreen": false, "minimized": false, "above": false, "has_focus": true, "pid": null, "process": null, "locations": null, "locations_ambiguous": false},
+      {"order": 2, "stable_sequence": 11, "stacking_index": 1, "app_id": "org.gnome.Nautilus.desktop", "gtk_application_id": null, "sandboxed_app_id": null, "wm_class": null, "client_type": "wayland", "frame_rect": {"x": 1970, "y": 60, "width": 900, "height": 700}, "monitor": {"connector": "HDMI-1", "vendor": "DEL", "product": "DELL U2720Q", "serial": "ABC123"}, "workspace": 1, "on_all_workspaces": false, "maximize_flags": 0, "fullscreen": false, "minimized": false, "above": false, "has_focus": false, "pid": null, "process": null, "locations": ["/home/u"], "locations_ambiguous": false},
+      {"order": 3, "stable_sequence": 12, "stacking_index": 0, "app_id": "org.gnome.Ptyxis.desktop", "gtk_application_id": null, "sandboxed_app_id": null, "wm_class": null, "client_type": "wayland", "frame_rect": {"x": 2880, "y": 540, "width": 960, "height": 540}, "monitor": {"connector": "HDMI-1", "vendor": "DEL", "product": "DELL U2720Q", "serial": "ABC123"}, "workspace": 1, "on_all_workspaces": false, "maximize_flags": 3, "fullscreen": false, "minimized": false, "above": false, "has_focus": false, "pid": null, "process": null, "locations": null, "locations_ambiguous": false},
+      {"order": 4, "stable_sequence": 13, "stacking_index": 3, "app_id": "com.example.Gone.desktop", "gtk_application_id": null, "sandboxed_app_id": null, "wm_class": null, "client_type": "wayland", "frame_rect": {"x": 0, "y": 0, "width": 0, "height": 0}, "monitor": {"connector": "eDP-1", "vendor": "BOE", "product": "0x0bca", "serial": "0x00000000"}, "workspace": null, "on_all_workspaces": false, "maximize_flags": 0, "fullscreen": false, "minimized": true, "above": false, "has_focus": false, "pid": null, "process": null, "locations": null, "locations_ambiguous": false}
+    ],
+    "monitors": [
+      {"connector": "HDMI-1", "vendor": "DEL", "product": "DELL U2720Q", "serial": "ABC123", "logical": {"x": 1920, "y": 0, "width": 1920, "height": 1080, "scale": 1, "transform": 0, "primary": false}},
+      {"connector": "eDP-1", "vendor": "BOE", "product": "0x0bca", "serial": "0x00000000", "logical": {"x": 0, "y": 0, "width": 1920, "height": 1080, "scale": 1, "transform": 0, "primary": true}}
+    ]
+  },
+  "launches": {
+    "1": {"Method": "exec", "Command": "gnome-text-editor"},
+    "2": {"Method": "nautilus", "Command": "Files: /home/u"},
+    "3": {"Method": "terminal", "Command": "terminal (/home/u): ptyxis --new-window -d /home/u", "Warnings": ["terminal cwd is missing: /tmp/x; will open in the home directory"]}
+  },
+  "monitors": [
+    {"connector": "eDP-1", "vendor": "BOE", "product": "0x0bca", "serial": "0x00000000", "logical": {"x": 0, "y": 0, "width": 1280, "height": 720, "scale": 1.5, "transform": 0, "primary": true}}
+  ],
+  "open": ["org.gnome.Nautilus.desktop", "org.gnome.TextEditor.desktop|DIALOG"],
+  "extension_problem": ""
+}

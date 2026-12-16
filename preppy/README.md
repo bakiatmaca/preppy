@@ -1,0 +1,133 @@
+# Preppy
+
+Session restore tool for GNOME. preppy records the applications you opened by
+hand and reopens them after a cold boot in the same order, in the same place
+and, where possible, in the same starting state.
+
+This directory holds the daemon (`preppyd`, a systemd user service) and the
+command-line client (`preppy`). The GNOME Shell extension lives next to it in the
+same repository, in [preppy-shell-extension](../preppy-shell-extension).
+
+Requires GNOME Shell 51 on Wayland.
+
+## Install
+
+### Fedora package
+
+```sh
+sudo dnf install ./preppy-0.1.0-1.fc45.x86_64.rpm
+```
+
+The package contains the daemon, the client and the extension. To build it,
+run `make dist` in both projects, put the two archives in
+`~/rpmbuild/SOURCES/` and run `rpmbuild -ba packaging/preppy.spec`.
+[INSTALL.md](INSTALL.md) gives every step: building in a toolbox, checking
+the package, installing, enabling the extension and verifying the
+installation.
+
+### From source
+
+Go is needed to build; the source archive made by `make dist` carries its
+dependencies in `vendor/` and builds without network access.
+
+```sh
+make                      # in this repository
+sudo make install
+sudo make -C ../preppy-shell-extension install
+```
+
+`PREFIX` (default `/usr`), `BINDIR`, `LIBEXECDIR`, `DATADIR`, `USERUNITDIR`
+and `DESTDIR` can be set on the `make install` line; `sudo make uninstall`
+removes the files again. Use the same `PREFIX` for both projects. The
+extension only accepts calls from `/usr/bin/preppyd` or
+`/usr/libexec/preppyd`, so with any other `LIBEXECDIR` the daemon cannot talk
+to the extension.
+
+Installed files:
+
+| File | Purpose |
+|---|---|
+| `/usr/bin/preppy`, `ppsave`, `pprestore` | client (the last two are links) |
+| `/usr/libexec/preppyd` | daemon |
+| `/usr/share/dbus-1/services/io.github.bakiatmaca.Preppy.service` | D-Bus activation |
+| `/usr/lib/systemd/user/preppyd.service` | systemd user unit |
+| `/usr/share/gnome-shell/extensions/preppy@bakiatmaca.github.io/` | extension |
+
+## Enable the extension
+
+Installing does not enable the extension: GNOME enables extensions per user.
+First log out and log back in: GNOME Shell on Wayland finds new extensions
+only at login, so in the session in which you installed, the command below
+fails with "does not exist". Then run once, as your user:
+
+```sh
+gnome-extensions enable preppy@bakiatmaca.github.io
+```
+
+The extension starts at once, without logging out again.
+
+You can also skip the command: after logging back in, run `ppsave start` or
+`pprestore` in a terminal. If the extension is
+disabled, they ask `Enable it now? [y/N]`; on `y` the extension is enabled
+at once, without logging out again. Nothing is enabled without a yes:
+without a terminal, or with `pprestore --yes`, they only print the command.
+
+The daemon does not need to be enabled or started. The first `preppy`,
+`ppsave` or `pprestore` call starts it through D-Bus activation as the
+`preppyd.service` user unit; it stops when you log out. Check it with:
+
+```sh
+preppy                            # checks the daemon (exit 0); not the extension
+systemctl --user status preppyd
+```
+
+### An older copy of the extension in your home directory
+
+If `~/.local/share/gnome-shell/extensions/preppy@bakiatmaca.github.io/`
+exists (for example from a development install), GNOME Shell loads that copy
+and ignores the one from the package, which may be out of date. `preppy`,
+`ppsave start` and `pprestore` warn about it. Remove the copy, then log out
+and back in:
+
+```sh
+rm -r ~/.local/share/gnome-shell/extensions/preppy@bakiatmaca.github.io
+```
+
+## Use
+
+```sh
+ppsave start      # start recording, then open your applications
+ppsave stop       # write the recording
+pprestore         # after a reboot: show the plan, ask, reopen
+pprestore --dry-run
+```
+
+The recording is stored in `~/.local/state/preppy/recording.json`
+(`$XDG_STATE_HOME/preppy/` when set; recordings made before version 3 of the
+file format are read from `~/.config/preppy/` and moved by the next
+`ppsave stop`). Remove it with `ppsave forget`.
+
+The recording keeps what restore needs: application ids, window places, the
+masked command lines and working directories of the recorded windows, and the
+working directories of terminal shells. It does not keep window titles, the
+commands running in terminals, or the process context of password managers
+and private browser windows. Monitor serial numbers are stored as a keyed
+hash. Secrets that look like passwords or tokens on a command line are
+masked, but the masking is pattern based: check the file before you share it.
+
+## Development
+
+`PREPPY_DEV_DAEMON=<path>` in GNOME Shell's environment (for example in
+`~/.config/environment.d/`) lets the extension accept a daemon built outside
+`/usr`. It is meant for development only: remove it after installing the
+package. Deleting the `environment.d` file takes effect only when the
+systemd user manager starts again, which logging out does not do while
+another session (for example SSH) keeps it running; also run
+`systemctl --user unset-environment PREPPY_DEV_DAEMON`, then log out and
+back in. `tools/install-test.sh` checks `make install` and `make dist` in
+temporary directories.
+
+## License
+
+preppy is licensed under the GNU General Public License, version 2 or (at your
+option) any later version (GPL-2.0-or-later). See [COPYING](COPYING).

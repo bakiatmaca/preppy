@@ -1,0 +1,6 @@
+{
+    "uuid": "preppy-spike@local",
+    "name": "Preppy Spike",
+    "description": "Disposable spike (03a): logs window count on enable/disable.",
+    "shell-version": ["51"]
+}

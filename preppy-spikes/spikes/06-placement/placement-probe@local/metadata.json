@@ -1,0 +1,6 @@
+{
+    "uuid": "placement-probe@local",
+    "name": "Placement probe (spike 06)",
+    "description": "Spike 06: runs placement calls on the first window and logs the result.",
+    "shell-version": ["51"]
+}

@@ -1,0 +1,83 @@
+{
+  "plan": [
+    {
+      "action": "launch",
+      "app_id": "org.gnome.TextEditor.desktop",
+      "command": "gnome-text-editor",
+      "documents": [],
+      "method": "exec",
+      "monitor": "eDP-1",
+      "order": 1,
+      "reason": "",
+      "rect": {
+        "X": 67,
+        "Y": 33,
+        "W": 533,
+        "H": 400
+      },
+      "state": [],
+      "workspace": 0
+    },
+    {
+      "action": "already_open",
+      "app_id": "org.gnome.Nautilus.desktop",
+      "command": "",
+      "documents": [],
+      "method": "",
+      "monitor": "",
+      "order": 2,
+      "reason": "",
+      "rect": {
+        "X": 0,
+        "Y": 0,
+        "W": 0,
+        "H": 0
+      },
+      "state": [],
+      "workspace": -1
+    },
+    {
+      "action": "launch",
+      "app_id": "org.gnome.Ptyxis.desktop",
+      "command": "terminal (/home/u): ptyxis --new-window -d /home/u",
+      "documents": [],
+      "method": "terminal",
+      "monitor": "eDP-1",
+      "order": 3,
+      "reason": "",
+      "rect": {
+        "X": 640,
+        "Y": 360,
+        "W": 640,
+        "H": 360
+      },
+      "state": [
+        "maximized"
+      ],
+      "workspace": 1
+    },
+    {
+      "action": "skip",
+      "app_id": "com.example.Gone.desktop",
+      "command": "",
+      "documents": [],
+      "method": "",
+      "monitor": "",
+      "order": 4,
+      "reason": "no .desktop file",
+      "rect": {
+        "X": 0,
+        "Y": 0,
+        "W": 0,
+        "H": 0
+      },
+      "state": [],
+      "workspace": -1
+    }
+  ],
+  "warnings": [
+    "Monitor HDMI-1 (DEL DELL U2720Q ABC123) is not connected: 1 window(s) will be moved to the primary monitor (eDP-1), positions will be scaled",
+    "Monitor eDP-1: 1920×1080 (scale 1) → 1280×720 (scale 1.5); positions will be scaled",
+    "#3 org.gnome.Ptyxis.desktop: terminal cwd is missing: /tmp/x; will open in the home directory"
+  ]
+}

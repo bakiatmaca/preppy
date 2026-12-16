@@ -1,0 +1,6 @@
+{
+  "uuid": "preppy-snap@local",
+  "name": "Preppy Snap",
+  "description": "Spike 04: logs one JSON snapshot line of list_all_windows() on enable(). No event subscriptions.",
+  "shell-version": ["51"]
+}

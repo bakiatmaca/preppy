@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ssh preppy-vm *)", "Bash(scp *)",
+      "Bash(go build *)", "Bash(go test *)", "Bash(go vet *)", "Bash(gofmt *)",
+      "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)"
+    ],
+    "deny": [
+      "Bash(git commit *)", "Bash(git push *)", "Bash(git reset *)"
+    ]
+  }
+}

@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Package procctx reads the process context of a recorded window from /proc
+// (specs/record FR-207, FR-210, FR-211). The file system is passed in as an
+// fs.FS rooted at /proc (os.DirFS("/proc") in the daemon, fstest.MapFS in
+// tests), so it reads only what it is given and nothing else.
+//
+// "Absent" values: "" for strings, nil for slices and maps, 0 for StartTime, -1
+// for TPGID. An unreadable field gets its "absent" value and never stops the
+// recording (FR-207).
+package procctx
+
+import (
+	"bytes"
+	"io/fs"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/bakiatmaca/preppy/preppy/internal/redact"
+)
+
+// maxParents bounds the parent chain (a pid reuse race could otherwise make
+// it arbitrarily long).
+const maxParents = 128
+
+// Process is the context of one process.
+type Process struct {
+	PID uint32
+	// StartTime is /proc/<pid>/stat field 22: with PID the process identity.
+	StartTime uint64
+	Comm      string
+	Exe       string
+	// Argv is masked (FR-209) and has serial devices mapped (FR-211).
+	Argv []string
+	// SerialUnmapped lists serial devices in Argv without a by-id path.
+	SerialUnmapped []string
+	Cwd            string
+	// CgroupUnit is the systemd unit of the cgroup v2 path (an AppID hint,
+	// not an identity; design.md §B).
+	CgroupUnit string
+	// TTY is the controlling terminal, e.g. "pts/0".
+	TTY   string
+	TPGID int32
+	// Parents is the parent chain, nearest first.
+	Parents []Ancestor
+	// Env holds only the FR-210 allowlist.
+	Env map[string]string
+	// Terminals are the shells below the process (FR-217); Read does not
+	// fill it: the daemon sets it from Terminals.
+	Terminals []Terminal
+}
+
+// Ancestor is one entry of the parent chain.
+type Ancestor struct {
+	PID  uint32
+	Comm string
+}
+
+// procStat is what is used from /proc/<pid>/stat.
+type procStat struct {
+	comm      string
+	ppid      uint32
+	ttyNr     int
+	tpgid     int32
+	starttime uint64
+}
+
+// Read returns the context of pid. It reads /proc/<pid>/{stat,exe,cwd,
+// cmdline,cgroup,environ} and the stat file of each parent; nothing else
+// (FR-207). byID maps serial device paths to by-id paths (see ByID).
+func Read(proc fs.FS, pid uint32, byID map[string]string) Process {
+	p := Process{PID: pid, TPGID: -1}
+	dir := strconv.FormatUint(uint64(pid), 10)
+
+	st, ok := readStat(proc, dir)
+	if ok {
+		p.Comm = st.comm
+		p.StartTime = st.starttime
+		p.TTY = ttyName(st.ttyNr)
+		p.TPGID = st.tpgid
+		p.Parents = parents(proc, pid, st.ppid)
+	}
+	if s, err := fs.ReadLink(proc, dir+"/exe"); err == nil {
+		p.Exe = s
+	}
+	if s, err := fs.ReadLink(proc, dir+"/cwd"); err == nil {
+		p.Cwd = s
+	}
+	if b, err := fs.ReadFile(proc, dir+"/cmdline"); err == nil && len(b) > 0 {
+		p.Argv, p.SerialUnmapped = redact.Serial(redact.Argv(splitNUL(b)), byID)
+	}
+	if b, err := fs.ReadFile(proc, dir+"/cgroup"); err == nil {
+		p.CgroupUnit = cgroupUnit(b)
+	}
+	if b, err := fs.ReadFile(proc, dir+"/environ"); err == nil {
+		p.Env = filterEnv(b)
+	}
+	// If the process ended and the pid was reused while the files were
+	// read, they may belong to two processes: keep nothing (security audit
+	// P-06).
+	if ok {
+		if again, ok2 := readStat(proc, dir); !ok2 || again.starttime != st.starttime {
+			return Process{PID: pid, TPGID: -1}
+		}
+	}
+	return p
+}
+
+// parents follows ppid until 0, a cycle, an unreadable stat or maxParents.
+func parents(proc fs.FS, pid, ppid uint32) []Ancestor {
+	var out []Ancestor
+	seen := map[uint32]bool{pid: true}
+	for ppid != 0 && !seen[ppid] && len(out) < maxParents {
+		seen[ppid] = true
+		st, ok := readStat(proc, strconv.FormatUint(uint64(ppid), 10))
+		if !ok {
+			break
+		}
+		out = append(out, Ancestor{PID: ppid, Comm: st.comm})
+		ppid = st.ppid
+	}
+	return out
+}
+
+// readStat parses /proc/<dir>/stat. comm may contain spaces and parentheses,
+// so the fields are counted from the last ")".
+func readStat(proc fs.FS, dir string) (procStat, bool) {
+	b, err := fs.ReadFile(proc, dir+"/stat")
+	if err != nil {
+		return procStat{}, false
+	}
+	open := bytes.IndexByte(b, '(')
+	end := bytes.LastIndexByte(b, ')')
+	if open < 0 || end < open {
+		return procStat{}, false
+	}
+	f := strings.Fields(string(b[end+1:]))
+	// f[0] is field 3 (state); field n is f[n-3].
+	if len(f) < 20 {
+		return procStat{}, false
+	}
+	ppid, err1 := strconv.ParseUint(f[1], 10, 32)
+	tty, err2 := strconv.Atoi(f[4])
+	tpgid, err3 := strconv.ParseInt(f[5], 10, 32)
+	start, err4 := strconv.ParseUint(f[19], 10, 64)
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil {
+		return procStat{}, false
+	}
+	return procStat{
+		comm:      string(b[open+1 : end]),
+		ppid:      uint32(ppid),
+		ttyNr:     tty,
+		tpgid:     int32(tpgid),
+		starttime: start,
+	}, true
+}
+
+// ttyName decodes a stat tty_nr: pts/N (majors 136–143), ttyN and ttySN
+// (major 4), otherwise char/MAJOR:MINOR; "" for no terminal.
+func ttyName(nr int) string {
+	if nr == 0 {
+		return ""
+	}
+	major := (nr >> 8) & 0xfff
+	minor := (nr & 0xff) | ((nr >> 12) & 0xfff00)
+	switch {
+	case major >= 136 && major <= 143:
+		return "pts/" + strconv.Itoa((major-136)*256+minor)
+	case major == 4 && minor < 64:
+		return "tty" + strconv.Itoa(minor)
+	case major == 4:
+		return "ttyS" + strconv.Itoa(minor-64)
+	}
+	return "char/" + strconv.Itoa(major) + ":" + strconv.Itoa(minor)
+}
+
+// cgroupUnit returns the last .scope or .service element of the cgroup v2
+// ("0::") path, or "".
+func cgroupUnit(b []byte) string {
+	for _, line := range strings.Split(string(b), "\n") {
+		p, ok := strings.CutPrefix(line, "0::")
+		if !ok {
+			continue
+		}
+		elems := strings.Split(p, "/")
+		for i := len(elems) - 1; i >= 0; i-- {
+			if strings.HasSuffix(elems[i], ".scope") || strings.HasSuffix(elems[i], ".service") {
+				return elems[i]
+			}
+		}
+	}
+	return ""
+}
+
+// envAllowlist is the FR-210 table; envPrefixes are allowed name prefixes
+// (with at least one more character).
+var (
+	envAllowlist = map[string]bool{
+		"LANG": true, "XDG_CURRENT_DESKTOP": true, "GDK_BACKEND": true,
+		"QT_QPA_PLATFORM": true, "MOZ_ENABLE_WAYLAND": true, "GTK_THEME": true,
+	}
+	envPrefixes = []string{"LC_"}
+)
+
+func envAllowed(name string) bool {
+	if envAllowlist[name] {
+		return true
+	}
+	for _, p := range envPrefixes {
+		if strings.HasPrefix(name, p) && len(name) > len(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// filterEnv keeps the allowlisted variables of a NUL-separated environ; nil
+// if none is left.
+func filterEnv(b []byte) map[string]string {
+	var out map[string]string
+	for _, kv := range splitNUL(b) {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || !envAllowed(k) {
+			continue
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func splitNUL(b []byte) []string {
+	s := strings.TrimSuffix(string(b), "\x00")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\x00")
+}
+
+// ByID maps serial device paths to their /dev/serial/by-id/ links (FR-211).
+// dev is an fs.FS rooted at /dev. A missing by-id directory (no serial
+// devices) gives an empty map.
+func ByID(dev fs.FS) map[string]string {
+	const dir = "serial/by-id"
+	out := map[string]string{}
+	entries, err := fs.ReadDir(dev, dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		target, err := fs.ReadLink(dev, dir+"/"+e.Name())
+		if err != nil {
+			continue
+		}
+		if !path.IsAbs(target) {
+			target = path.Join("/dev", dir, target)
+		}
+		out[target] = "/dev/" + dir + "/" + e.Name()
+	}
+	return out
+}

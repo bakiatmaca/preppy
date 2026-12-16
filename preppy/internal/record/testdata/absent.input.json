@@ -1,0 +1,12 @@
+{
+  "comment": "\"Absent\" values become null: pid 0, empty ids and wm_class, workspace -1, no monitor, no process context, monitor topology unknown (FR-208). Every other window field is carried.",
+  "begin_ids": [],
+  "end": [
+    {"id": "7", "stable_sequence": 1, "pid": 0, "app_id": "", "gtk_application_id": "", "wm_class": "",
+     "workspace": -1, "monitor": ["", "", "", ""], "client_type": "X11", "frame_rect": [-10, 20, 0, 0],
+     "on_all_workspaces": true, "maximize_flags": 1, "fullscreen": true, "minimized": true, "above": true},
+    {"id": "8", "stable_sequence": 2, "pid": 42, "sandboxed_app_id": "org.example.Flat", "client_type": "SOMETHING"}
+  ],
+  "procs": {},
+  "monitors": null
+}

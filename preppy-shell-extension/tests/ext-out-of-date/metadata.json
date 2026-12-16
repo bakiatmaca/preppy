@@ -1,0 +1,7 @@
+{
+    "uuid": "preppy@bakiatmaca.github.io",
+    "name": "Preppy",
+    "description": "Test variant (T-041): supports only GNOME Shell 50. Installed only into the nested XDG_DATA_HOME.",
+    "shell-version": ["50"],
+    "url": "https://github.com/bakiatmaca/preppy"
+}

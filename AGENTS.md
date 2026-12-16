@@ -1,0 +1,13 @@
+# preppy (monorepo)
+Three projects in one repository; each has its own AGENTS.md with its commands and rules:
+- `preppy/AGENTS.md` — daemon and CLI (Go)
+- `preppy-shell-extension/AGENTS.md` — GNOME Shell extension (GJS)
+- `preppy-spikes/AGENTS.md` — exploratory experiments
+
+## Rules
+- Work inside one project directory and follow that project's AGENTS.md.
+- Do not rename the project directories: scripts and docs use `../<project>` paths.
+- CI: `.github/workflows/ci.yml` (runs in `preppy/`).
+- Permitted git commands: `status`, `diff`, `log`, `show`. Commits are made by the user.
+- Claude Code: the root `.claude/settings.json` holds only the git rules. The Go hooks
+  (gofmt/go vet, test lock) live in `preppy/.claude/`; start Claude in `preppy/` for Go work.

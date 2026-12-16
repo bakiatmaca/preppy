@@ -1,0 +1,11 @@
+{
+  "comment": "AC-205: new windows arrive as seq 9, 5, 7 with a different stacking order; the recording is ordered 5, 7, 9 and keeps each stacking_index.",
+  "begin_ids": [],
+  "end": [
+    {"id": "90", "stable_sequence": 9, "pid": 0, "stacking_index": 0, "app_id": "c.desktop"},
+    {"id": "50", "stable_sequence": 5, "pid": 0, "stacking_index": 2, "app_id": "a.desktop"},
+    {"id": "70", "stable_sequence": 7, "pid": 0, "stacking_index": 1, "app_id": "b.desktop"}
+  ],
+  "procs": {},
+  "monitors": null
+}

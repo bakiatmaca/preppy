@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The checks of preppy/AGENTS.md, plus govulncheck (security audit I-01).
+# The Go module lives in preppy/; every run step works there.
+# The weekly run finds vulnerabilities published after the last push.
+# Actions are pinned to a commit; the comment names the release.
+name: ci
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: preppy
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: preppy/go.mod
+
+      - name: build
+        run: go build ./...
+
+      - name: vet
+        run: |
+          go vet ./...
+          go vet -tags 'vmbus devtools' ./...
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "gofmt -l is not empty:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: test
+        run: go test ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
