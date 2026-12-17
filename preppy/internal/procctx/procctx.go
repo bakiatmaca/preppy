@@ -107,6 +107,21 @@ func Read(proc fs.FS, pid uint32, byID map[string]string) Process {
 	return p
 }
 
+// ParentPIDs returns the parent processes of pid, nearest first; nil if pid
+// cannot be read. It reads only the stat files of pid and its parents
+// (specs/profiles FR-609).
+func ParentPIDs(proc fs.FS, pid uint32) []uint32 {
+	st, ok := readStat(proc, strconv.FormatUint(uint64(pid), 10))
+	if !ok {
+		return nil
+	}
+	var out []uint32
+	for _, a := range parents(proc, pid, st.ppid) {
+		out = append(out, a.PID)
+	}
+	return out
+}
+
 // parents follows ppid until 0, a cycle, an unreadable stat or maxParents.
 func parents(proc fs.FS, pid, ppid uint32) []Ancestor {
 	var out []Ancestor

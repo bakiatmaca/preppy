@@ -83,13 +83,18 @@ func (r *Recorder) Start() extproto.Result {
 	return extproto.Result{}
 }
 
-// Stop finishes the open recording (Stop) and writes the recording file.
+// Stop finishes the open recording (Stop) and writes the recording file of
+// profile (specs/profiles FR-603). An invalid profile name is ProfileInvalid
+// and changes nothing.
 //
 // The recording closes on success and on ShellRestarted (FR-206),
 // NothingRecorded (FR-214a) and RecordWriteFailed (FR-213b). Any other
 // failure of the End check (extension missing, busy, …) keeps it open: the
 // user can fix the cause and run Stop again.
-func (r *Recorder) Stop() (StopResult, extproto.Result) {
+func (r *Recorder) Stop(profile string) (StopResult, extproto.Result) {
+	if !recording.ValidProfile(profile) {
+		return StopResult{}, extproto.ProfileInvalid(recording.ProfileNameError(profile))
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.begin == nil {
@@ -117,7 +122,7 @@ func (r *Recorder) Stop() (StopResult, extproto.Result) {
 		return StopResult{}, extproto.NothingRecorded()
 	}
 
-	path, err := recording.Path(r.deps.Getenv)
+	path, err := recording.ProfilePath(r.deps.Getenv, profile)
 	if err != nil {
 		return StopResult{}, extproto.RecordWriteFailed(err.Error())
 	}
@@ -152,9 +157,12 @@ func (r *Recorder) Stop() (StopResult, extproto.Result) {
 		return StopResult{}, extproto.RecordWriteFailed(err.Error())
 	}
 	// The new file replaces a recording at the old place (before schema 3),
-	// so the old one is not left behind in the config directory.
-	if legacy, err := recording.LegacyPath(r.deps.Getenv); err == nil && legacy != path {
-		os.Remove(legacy)
+	// so the old one is not left behind in the config directory. The old one
+	// is the default profile: writing another profile must keep it.
+	if profile == recording.DefaultProfile {
+		if legacy, err := recording.LegacyPath(r.deps.Getenv); err == nil && legacy != path {
+			os.Remove(legacy)
+		}
 	}
 	return StopResult{Path: path, Windows: len(rec.Windows), Warnings: warnings}, extproto.Result{}
 }

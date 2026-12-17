@@ -272,3 +272,23 @@ func TestReadPidReused(t *testing.T) {
 		t.Errorf("Read = %+v; want empty", p)
 	}
 }
+
+// specs/profiles FR-609: the parent pids, nearest first, reading nothing else.
+func TestParentPIDs(t *testing.T) {
+	r := &recordingFS{FS: fstest.MapFS{
+		"30/stat": stat("30", "pprestore", 20, 0, -1, 1),
+		"20/stat": stat("20", "bash", 10, 0, -1, 1),
+		"10/stat": stat("10", "ptyxis", 1, 0, -1, 1),
+		"1/stat":  stat("1", "systemd", 0, 0, -1, 1),
+		"99/stat": stat("99", "other", 1, 0, -1, 1),
+	}}
+	if got, want := ParentPIDs(r, 30), []uint32{20, 10, 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ParentPIDs = %v, want %v", got, want)
+	}
+	if got := strings.Join(r.read(), " "); got != "1 10 20 30" {
+		t.Errorf("pids read: %s", got)
+	}
+	if got := ParentPIDs(r, 77); got != nil {
+		t.Errorf("unknown pid: %v", got)
+	}
+}

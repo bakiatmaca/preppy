@@ -316,6 +316,14 @@ func TestExecArgv(t *testing.T) {
 		`app %i`:       {"app", "--icon", "ic"},
 		`app %c%k`:     {"app", "N/a/b.desktop"},
 		`  app    a  `: {"app", "a"},
+		// Quoting as GLib does it (Epiphany web apps: --profile='/…').
+		`app --profile='/a b/c' 'https://x/'`: {"app", "--profile=/a b/c", "https://x/"},
+		`app 'a\b"$c'`:                        {"app", `a\b"$c`},
+		`app 'it'\''s' '' ""`:                 {"app", "it's", "", ""},
+		`app a\ b`:                            {"app", "a b"},
+		`a"b"`:                                {"ab"},
+		`"a"b`:                                {"ab"},
+		`app "%f"x '%f'`:                      {"app", "x", ""},
 	}
 	for in, want := range cases {
 		got, err := execArgv(in, e)
@@ -323,7 +331,7 @@ func TestExecArgv(t *testing.T) {
 			t.Errorf("execArgv(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{``, `%u`, `"open`, `a"b"`, `"a"b`, `app %z`, `app 100%`} {
+	for _, bad := range []string{``, `%u`, `"open`, `'open`, `app --x='open`, `app a\`, `app %z`, `app 100%`} {
 		if got, err := execArgv(bad, e); err == nil {
 			t.Errorf("execArgv(%q) = %q, want error", bad, got)
 		}

@@ -281,6 +281,26 @@ func TestResolveDocuments(t *testing.T) {
 	}
 }
 
+// A GNOME Web (Epiphany) web app has single quotes in Exec: they are not part
+// of the arguments, and the fixed URL is not a document.
+func TestResolveWebApp(t *testing.T) {
+	const id = "org.gnome.Epiphany.WebApp_c58"
+	profile := "--profile=/home/u/.local/share/" + id
+	w := newWorld()
+	w.fs["home/u/.local/share/applications/"+id+".desktop"] = &fstest.MapFile{Data: []byte(
+		"[Desktop Entry]\nType=Application\nName=Excalidraw\n" +
+			"Exec=epiphany --application-mode --profile='/home/u/.local/share/" + id + "' 'https://excalidraw.com/'\n")}
+	l := Resolve(withArgv(id+".desktop", "/home/u",
+		"/usr/bin/epiphany", "--application-mode", profile, "https://excalidraw.com/"), w.Env())
+	want := []string{"epiphany", "--application-mode", profile, "https://excalidraw.com/"}
+	if l.Method != MethodExec || !reflect.DeepEqual(l.Argv, want) {
+		t.Errorf("Method, Argv = %q, %q; want exec, %q", l.Method, l.Argv, want)
+	}
+	if len(l.Documents) != 0 || len(l.Warnings) != 0 {
+		t.Errorf("Documents, Warnings = %q, %q; want none", l.Documents, l.Warnings)
+	}
+}
+
 // FR-505: terminal and Nautilus windows ignore the argv.
 func TestResolveDocumentsTerminalNautilus(t *testing.T) {
 	env := docWorld().Env()

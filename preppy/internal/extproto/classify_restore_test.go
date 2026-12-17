@@ -22,6 +22,7 @@ func TestRestoreResults(t *testing.T) {
 		{RecordingInvalid("schema_version 9 not supported"), "RecordingInvalid", 18,
 			[]string{"Could not read the recording", "schema_version 9"}},
 		{PlanStale("recording file changed"), "PlanStale", 19, []string{"Plan is out of date", "recording file changed", "pprestore"}},
+		{ProfileInvalid(`"A b"; try a-b`), "ProfileInvalid", 21, []string{"Invalid profile name", "try a-b"}},
 		{RestoreActive(), "RestoreActive", 20, []string{"A restore is already running"}},
 		{ShellRestartedDuringRestore(), "ShellRestarted", 5, []string{"GNOME Shell restarted", "restore stopped"}},
 		{CompareShell(ShellID{1, 1}, ShellID{2, 2}), "ShellRestarted", 5, []string{"GNOME Shell restarted", "recording is invalid"}},

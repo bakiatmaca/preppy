@@ -78,7 +78,7 @@ func classify(err error) extproto.Result {
 }
 
 // MinRecordMinor is the oldest io.github.bakiatmaca.Preppy1 minor version
-// with RecordStart and RecordStop (docs/protocol.md §4: v1.1).
+// with RecordStart (docs/protocol.md §4: v1.1). Stop needs MinProfileMinor.
 const MinRecordMinor uint32 = 1
 
 // RequireRecord checks the handshake's minor version for the record
@@ -90,7 +90,21 @@ func RequireRecord(minor uint32) extproto.Result {
 	return extproto.Result{}
 }
 
-// StopResult is RecordStop's reply.
+// MinProfileMinor is the oldest io.github.bakiatmaca.Preppy1 minor version
+// with RecordStopProfile and RestorePlanProfile (docs/protocol.md §4: v1.4).
+const MinProfileMinor uint32 = 4
+
+// RequireProfiles checks the handshake's minor version for the profile
+// methods: an older daemon is DaemonIncompatible (exit 7, specs/profiles
+// FR-608).
+func RequireProfiles(minor uint32) extproto.Result {
+	if minor < MinProfileMinor {
+		return extproto.DaemonIncompatible(fmt.Sprintf("preppyd interface version 1.%d, profiles need 1.%d", minor, MinProfileMinor))
+	}
+	return extproto.Result{}
+}
+
+// StopResult is RecordStopProfile's reply.
 type StopResult struct {
 	Path     string
 	Windows  uint32
@@ -106,9 +120,10 @@ func RecordStart(ctx context.Context, c bus.Caller) extproto.Result {
 	return extproto.Result{}
 }
 
-// RecordStop calls Stop (FR-203…FR-206, FR-213b, FR-214a).
-func RecordStop(ctx context.Context, c bus.Caller) (StopResult, extproto.Result) {
-	body, err := c.Call(ctx, service.BusName, service.Path, service.Interface+".RecordStop", 0)
+// RecordStop calls Stop into profile (FR-203…FR-206, FR-213b, FR-214a;
+// specs/profiles FR-603).
+func RecordStop(ctx context.Context, c bus.Caller, profile string) (StopResult, extproto.Result) {
+	body, err := c.Call(ctx, service.BusName, service.Path, service.Interface+".RecordStopProfile", 0, profile)
 	if err != nil {
 		return StopResult{}, callResult(err)
 	}
@@ -120,7 +135,7 @@ func RecordStop(ctx context.Context, c bus.Caller) (StopResult, extproto.Result)
 			return StopResult{Path: path, Windows: n, Warnings: warns}, extproto.Result{}
 		}
 	}
-	return StopResult{}, extproto.DaemonFailed(fmt.Sprintf("RecordStop: unexpected reply %v", body))
+	return StopResult{}, extproto.DaemonFailed(fmt.Sprintf("RecordStopProfile: unexpected reply %v", body))
 }
 
 // callResult turns a failed record call into a result: a daemon result

@@ -44,8 +44,8 @@ func resRec(order uint32, app, status, detail string) map[string]dbus.Variant {
 // restoreSession answers RestorePlan with three windows (one launch) and
 // RestoreRun with results and a warning.
 func restoreSession() *fakeSession {
-	return &fakeSession{minor: 3, replies: map[string][]any{
-		"RestorePlan": {"plan-7", []map[string]dbus.Variant{
+	return &fakeSession{minor: 4, replies: map[string][]any{
+		"RestorePlanProfile": {"plan-7", []map[string]dbus.Variant{
 			planRec(1, "org.gnome.TextEditor.desktop", "launch", "gnome-text-editor", "", "HDMI-1", [4]int32{50, 60, 800, 600}, 0, "maximized"),
 			planRec(2, "org.gnome.Nautilus.desktop", "already_open", "", "", "", [4]int32{}, -1),
 			planRec(3, "missing.desktop", "skip", "", "no .desktop file: missing.desktop", "", [4]int32{}, -1),
@@ -58,7 +58,8 @@ func restoreSession() *fakeSession {
 	}}
 }
 
-const wantPlan = `Restore plan (3 window(s), 1 to launch):
+const wantPlan = `Profile: default
+Restore plan (3 window(s), 1 to launch):
   1. org.gnome.TextEditor.desktop: will launch (gnome-text-editor)
        place: HDMI-1, (50, 60) 800×600, workspace 1, maximized
   2. org.gnome.Nautilus.desktop: already open, will be skipped
@@ -87,7 +88,7 @@ func TestRestoreDryRun(t *testing.T) {
 	if code != 0 || out != wantPlan || errOut != "" {
 		t.Errorf("code %d\nout:\n%s\nerr %q", code, out, errOut)
 	}
-	if !reflect.DeepEqual(s.calls, []string{"RestorePlan"}) {
+	if !reflect.DeepEqual(s.calls, []string{"RestorePlanProfile"}) {
 		t.Errorf("calls %q", s.calls)
 	}
 }
@@ -106,7 +107,7 @@ func TestRestoreCancel(t *testing.T) {
 		if code != 0 || out != want || errOut != "" {
 			t.Errorf("answer %q: code %d\nout:\n%s\nerr %q", in, code, out, errOut)
 		}
-		if !reflect.DeepEqual(s.calls, []string{"RestorePlan"}) {
+		if !reflect.DeepEqual(s.calls, []string{"RestorePlanProfile"}) {
 			t.Errorf("answer %q: calls %q", in, s.calls)
 		}
 	}
@@ -124,7 +125,7 @@ func TestRestoreConfirmed(t *testing.T) {
 		if errOut != "preppy: warning: #1 org.gnome.TextEditor.desktop: could not be raised\n" {
 			t.Errorf("stderr %q", errOut)
 		}
-		if !reflect.DeepEqual(s.calls, []string{"RestorePlan", "RestoreRun"}) || !reflect.DeepEqual(s.args[1], []any{"plan-7"}) {
+		if !reflect.DeepEqual(s.calls, []string{"RestorePlanProfile", "RestoreRun"}) || !reflect.DeepEqual(s.args[1], []any{"plan-7"}) {
 			t.Errorf("calls %q args %v", s.calls, s.args)
 		}
 	}
@@ -146,7 +147,7 @@ func TestRestoreYes(t *testing.T) {
 
 // Nothing to launch: no question, no RestoreRun.
 func TestRestoreNothingToLaunch(t *testing.T) {
-	s := &fakeSession{minor: 3, replies: map[string][]any{"RestorePlan": {"p", []map[string]dbus.Variant{
+	s := &fakeSession{minor: 4, replies: map[string][]any{"RestorePlanProfile": {"p", []map[string]dbus.Variant{
 		planRec(1, "a.desktop", "already_open", "", "", "", [4]int32{}, -1),
 	}, []string{}}}}
 	code, out, _ := runRestore([]string{"preppy", "restore"}, "y\n", s)
@@ -161,8 +162,8 @@ func TestRestoreResults(t *testing.T) {
 		method, result string
 		code           int
 	}{
-		{"RestorePlan", "RecordingMissing", 17}, {"RestorePlan", "RecordingInvalid", 18},
-		{"RestorePlan", "RestoreActive", 20}, {"RestorePlan", "ShellNotRunning", 6},
+		{"RestorePlanProfile", "RecordingMissing", 17}, {"RestorePlanProfile", "RecordingInvalid", 18},
+		{"RestorePlanProfile", "RestoreActive", 20}, {"RestorePlanProfile", "ShellNotRunning", 6},
 		{"RestoreRun", "PlanStale", 19}, {"RestoreRun", "RestoreActive", 20}, {"RestoreRun", "ShellRestarted", 5},
 	}
 	for _, c := range cases {
@@ -173,11 +174,11 @@ func TestRestoreResults(t *testing.T) {
 			t.Errorf("%s %s: code %d err %q, want %d", c.method, c.result, code, errOut, c.code)
 		}
 	}
-	// open-documents K-D2: restore needs 1.3 (plan record key documents).
-	for _, minor := range []uint32{1, 2} {
+	// specs/profiles FR-608: restore needs 1.4 (RestorePlanProfile).
+	for _, minor := range []uint32{1, 2, 3} {
 		s := restoreSession()
 		s.minor = minor
-		if code, _, errOut := runRestore([]string{"preppy", "restore"}, "y\n", s); code != 7 || len(s.calls) != 0 || !strings.Contains(errOut, "1.3") {
+		if code, _, errOut := runRestore([]string{"preppy", "restore"}, "y\n", s); code != 7 || len(s.calls) != 0 || !strings.Contains(errOut, "1.4") {
 			t.Errorf("1.%d daemon: %d %q %q", minor, code, s.calls, errOut)
 		}
 	}
@@ -186,7 +187,7 @@ func TestRestoreResults(t *testing.T) {
 // Bad flags are usage errors (64) without connecting.
 func TestRestoreUsage(t *testing.T) {
 	for _, argv := range [][]string{
-		{"preppy", "restore", "--bogus"}, {"preppy", "restore", "--yes", "--yes"}, {"preppy", "restore", "x"},
+		{"preppy", "restore", "--bogus"}, {"preppy", "restore", "--yes", "--yes"}, {"preppy", "restore", "x", "y"},
 		{"pprestore", "-y"}, {"pprestore", "--dry-run", "--dry-run"},
 	} {
 		connected := false
@@ -210,7 +211,7 @@ func TestPprestoreSameAsPreppyRestore(t *testing.T) {
 		{nil, "y\n", nil}, {nil, "n\n", nil}, {nil, "", nil},
 		{[]string{"--dry-run"}, "", nil}, {[]string{"--yes"}, "", nil}, {[]string{"--bogus"}, "", nil},
 		{nil, "y\n", func(s *fakeSession) {
-			s.errs = map[string]error{"RestorePlan": dbus.Error{Name: service.ErrorPrefix + "RecordingMissing", Body: []any{"/c/preppy/recording.json"}}}
+			s.errs = map[string]error{"RestorePlanProfile": dbus.Error{Name: service.ErrorPrefix + "RecordingMissing", Body: []any{"/c/preppy/recording.json"}}}
 		}},
 		{nil, "y\n", func(s *fakeSession) {
 			s.errs = map[string]error{"RestoreRun": dbus.Error{Name: service.ErrorPrefix + "PlanStale", Body: []any{"x"}}}
@@ -238,7 +239,7 @@ func TestRestoreDocuments(t *testing.T) {
 	s := restoreSession()
 	r := planRec(1, "org.gnome.Papers.desktop", "launch", "papers file:///home/u/doc.pdf file:///tmp/b.pdf", "", "HDMI-1", [4]int32{0, 0, 800, 600}, 0)
 	r["documents"] = dbus.MakeVariant([]string{"/home/u/doc.pdf", "/tmp/b.pdf"})
-	s.replies["RestorePlan"] = []any{"plan-8", []map[string]dbus.Variant{r}, []string{}}
+	s.replies["RestorePlanProfile"] = []any{"plan-8", []map[string]dbus.Variant{r}, []string{}}
 	code, out, _ := runRestore([]string{"preppy", "restore", "--dry-run"}, "", s)
 	if code != 0 {
 		t.Fatalf("code %d out %q", code, out)

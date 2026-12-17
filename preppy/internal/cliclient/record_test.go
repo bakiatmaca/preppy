@@ -40,11 +40,11 @@ func TestRecordStartSuccess(t *testing.T) {
 
 func TestRecordStopSuccess(t *testing.T) {
 	f := &fakeCaller{body: []any{"/c/preppy/recording.json", uint32(2), []string{"w"}}}
-	res, r := RecordStop(context.Background(), f)
+	res, r := RecordStop(context.Background(), f, "default")
 	if r.Name() != "" || res.Path != "/c/preppy/recording.json" || res.Windows != 2 || !reflect.DeepEqual(res.Warnings, []string{"w"}) {
 		t.Errorf("RecordStop = %+v, %q", res, r.Name())
 	}
-	if _, r := RecordStop(context.Background(), &fakeCaller{body: []any{"x"}}); r.Name() != "DaemonFailed" {
+	if _, r := RecordStop(context.Background(), &fakeCaller{body: []any{"x"}}, "default"); r.Name() != "DaemonFailed" {
 		t.Errorf("malformed reply: %q, want DaemonFailed", r.Name())
 	}
 }
@@ -69,12 +69,12 @@ func TestRecordDaemonResults(t *testing.T) {
 		{errors.New("connection reset"), "DaemonFailed", 1},
 	}
 	for _, c := range cases {
-		_, r := RecordStop(context.Background(), &fakeCaller{err: c.err})
+		_, r := RecordStop(context.Background(), &fakeCaller{err: c.err}, "default")
 		if r.Name() != c.name || r.ExitCode() != c.code || r.Message() == "" {
 			t.Errorf("%v: %q/%d/%q, want %q/%d", c.err, r.Name(), r.ExitCode(), r.Message(), c.name, c.code)
 		}
 	}
-	_, r := RecordStop(context.Background(), &fakeCaller{err: daemonErr("RecordWriteFailed", "disk full")})
+	_, r := RecordStop(context.Background(), &fakeCaller{err: daemonErr("RecordWriteFailed", "disk full")}, "default")
 	if r.Message() != "Could not write the recording: disk full; the previous recording was kept" {
 		t.Errorf("message = %q", r.Message())
 	}

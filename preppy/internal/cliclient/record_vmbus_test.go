@@ -39,7 +39,7 @@ func TestRecordOverBus(t *testing.T) {
 	} else {
 		t.Logf("RecordStart: exit %d %q", r.ExitCode(), r.Message())
 	}
-	if _, r := RecordStop(ctx, c); r.Name() != "NoRecording" || r.ExitCode() != 14 {
+	if _, r := RecordStop(ctx, c, "default"); r.Name() != "NoRecording" || r.ExitCode() != 14 {
 		t.Errorf("RecordStop = %q/%d, want NoRecording/14", r.Name(), r.ExitCode())
 	} else {
 		t.Logf("RecordStop: exit %d %q", r.ExitCode(), r.Message())

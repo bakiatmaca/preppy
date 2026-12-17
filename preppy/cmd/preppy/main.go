@@ -5,11 +5,15 @@
 //	preppy               check that preppyd runs and speaks this CLI's protocol
 //	preppy --version     print the version and exit
 //	preppy save start    start a recording (Start, specs/record FR-216)
-//	preppy save stop     finish it and write the recording file (Stop)
-//	preppy save forget   remove the recording file (security audit P-04)
+//	preppy save stop [<name>] [--yes]
+//	                     finish it and write the recording file of a profile
+//	                     (Stop, specs/profiles)
+//	preppy save forget [<name>]
+//	                     remove the recording file (security audit P-04)
 //	ppsave start|stop|forget
 //	                     the same as preppy save ... (a link to preppy)
-//	preppy restore [--dry-run] [--yes]
+//	preppy profiles      list the profiles (specs/profiles)
+//	preppy restore [<name>] [--dry-run] [--yes]
 //	                     show the restore plan, ask, run it (specs/restore)
 //	pprestore [...]      the same as preppy restore [...] (a link to preppy)
 package main
@@ -48,12 +52,18 @@ const usage = `usage:
   preppy                 checks that preppyd is running and its version
   preppy --version       prints the version
   preppy save start      starts a recording (shortcut: ppsave start)
-  preppy save stop       finishes the recording and writes it to a file (shortcut: ppsave stop)
-  preppy save forget     removes the recording file (shortcut: ppsave forget)
-  preppy restore [--dry-run] [--yes]
-                         restores the recording (shortcut: pprestore)
+  preppy save stop [<name>] [--yes]
+                         finishes the recording and writes it to a profile
+                         (shortcut: ppsave stop)
+                         --yes:     overwrites an existing profile without asking
+  preppy save forget [<name>]
+                         removes the recording of a profile (shortcut: ppsave forget)
+  preppy profiles        lists the profiles
+  preppy restore [<name>] [--dry-run] [--yes]
+                         restores a profile (shortcut: pprestore)
                          --dry-run: only shows the plan
-                         --yes:     does not ask for confirmation
+                         --yes:     does not ask for a profile or for confirmation
+Without <name>: save uses the profile "default"; restore asks if there are several.
 `
 
 // session is a connection to preppyd.
@@ -91,7 +101,8 @@ func run(w io.Writer) error {
 // cli runs one command and returns the exit code. Called as ppsave, it is
 // preppy save; called as pprestore, preppy restore. Messages always start
 // with "preppy:", so the links and the long forms print the same bytes
-// (AC-216, AC-309). in is read only for the restore confirmation.
+// (AC-216, AC-309). in is read only for the questions of save stop and
+// restore.
 func cli(argv []string, in io.Reader, out, errOut io.Writer, connect func() (session, error)) int {
 	args := argv[1:]
 	switch filepath.Base(argv[0]) {
@@ -102,6 +113,11 @@ func cli(argv []string, in io.Reader, out, errOut io.Writer, connect func() (ses
 	}
 	if len(args) > 0 && args[0] == "restore" {
 		if opts, ok := restoreFlags(args[1:]); ok {
+			if opts.named {
+				if code, ok := profileOK(opts.profile, errOut); !ok {
+					return code
+				}
+			}
 			warnShadow(errOut)
 			extensionOffer(opts.yes, in, out, errOut)
 			return restoreCmd(opts, in, out, errOut, connect)
@@ -129,30 +145,30 @@ func cli(argv []string, in io.Reader, out, errOut io.Writer, connect func() (ses
 			fmt.Fprintln(out, "Recording started. Open your applications, then: ppsave stop")
 			return 0
 		})
-	case len(args) == 2 && args[0] == "save" && args[1] == "forget":
-		return forget(out, errOut, os.Getenv)
-	case len(args) == 2 && args[0] == "save" && args[1] == "stop":
-		return withRecord(errOut, connect, func(ctx context.Context, s session) int {
-			res, r := cliclient.RecordStop(ctx, s.caller())
-			if r.Name() != "" {
-				return fail(errOut, r)
-			}
-			for _, w := range res.Warnings {
-				fmt.Fprintln(errOut, "preppy: warning:", clean(w))
-			}
-			fmt.Fprintf(out, "Recording written: %s (%d window(s))\n", clean(res.Path), res.Windows)
-			return 0
-		})
+	case len(args) == 1 && args[0] == "profiles":
+		return profilesCmd(out, errOut)
+	case (len(args) == 2 || len(args) == 3) && args[0] == "save" && args[1] == "forget":
+		profile := record.DefaultProfile
+		if len(args) == 3 {
+			profile = args[2]
+		}
+		return forget(profile, out, errOut, os.Getenv)
+	case len(args) >= 2 && args[0] == "save" && args[1] == "stop":
+		if o, ok := stopArgs(args[2:]); ok {
+			return saveStop(o, in, out, errOut, connect)
+		}
 	}
 	fmt.Fprint(errOut, usage)
 	return exitUsage
 }
 
-// forget removes the recording file (security audit P-04). It needs no
-// daemon: the file is the user's own, at record.Path or, from before
-// schema 3, record.LegacyPath.
-func forget(out, errOut io.Writer, getenv func(string) string) int {
-	removed, err := record.Forget(getenv)
+// forget removes the recording file of a profile (security audit P-04,
+// specs/profiles FR-607). It needs no daemon: the file is the user's own.
+func forget(profile string, out, errOut io.Writer, getenv func(string) string) int {
+	if code, ok := profileOK(profile, errOut); !ok {
+		return code
+	}
+	removed, err := record.ForgetProfile(getenv, profile)
 	for _, p := range removed {
 		fmt.Fprintf(out, "Recording removed: %s\n", clean(p))
 	}
@@ -183,8 +199,8 @@ func withSession(errOut io.Writer, connect func() (session, error), f func(conte
 	return f(context.Background(), s, minor)
 }
 
-// withRecord is withSession for the record methods: it also requires the
-// daemon's v1.1 (docs/protocol.md §4).
+// withRecord is withSession for RecordStart: it also requires the daemon's
+// v1.1 (docs/protocol.md §4).
 func withRecord(errOut io.Writer, connect func() (session, error), f func(context.Context, session) int) int {
 	return withSession(errOut, connect, func(ctx context.Context, s session, minor uint32) int {
 		if r := cliclient.RequireRecord(minor); r.Name() != "" {

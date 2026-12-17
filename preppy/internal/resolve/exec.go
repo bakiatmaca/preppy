@@ -11,8 +11,7 @@ import (
 // expands its field codes with no files or URIs (Desktop Entry Specification
 // "The Exec key"): %f %F %u %U and the deprecated %d %D %n %N %v %m expand to
 // nothing; %i to "--icon <Icon>" (nothing without Icon); %c to Name; %k to
-// the desktop file path; %% to %. Quoted arguments keep their spaces; inside
-// quotes \" \` \$ \\ are escapes.
+// the desktop file path; %% to %. Quoting is that of splitExec.
 func execArgv(exec string, e entry) ([]string, error) {
 	return execArgvWith(exec, e, nil)
 }
@@ -58,11 +57,21 @@ func execArgvWith(exec string, e entry, args []string) ([]string, error) {
 	return out, nil
 }
 
+// word is one argument of an Exec value, quotes removed. quoted is set if any
+// part of it was quoted.
 type word struct {
 	s      string
 	quoted bool
 }
 
+// splitExec splits an Exec value into words as GLib does
+// (g_shell_parse_argv), which accepts more than the Desktop Entry
+// Specification: Epiphany writes --profile='/…' for its web apps.
+//
+//   - '…' is literal, with no escapes;
+//   - in "…", \" \` \$ \\ are escapes;
+//   - outside quotes, a backslash makes the next character literal;
+//   - quoted and unquoted parts with no space between them are one word.
 func splitExec(s string) ([]word, error) {
 	var (
 		out    []word
@@ -72,15 +81,10 @@ func splitExec(s string) ([]word, error) {
 	)
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		switch {
-		case c == '"':
-			// A quote opens a quoted argument; it must be the whole word.
-			if inWord {
-				return nil, errors.New("Exec: quote in the middle of an argument")
-			}
-			i++
-			for ; i < len(s) && s[i] != '"'; i++ {
-				if s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\"`$\\", s[i+1]) >= 0 {
+		switch c {
+		case '\'', '"':
+			for i++; i < len(s) && s[i] != c; i++ {
+				if c == '"' && s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\"`$\\", s[i+1]) >= 0 {
 					i++
 				}
 				cur.WriteByte(s[i])
@@ -89,16 +93,20 @@ func splitExec(s string) ([]word, error) {
 				return nil, errors.New("Exec: unclosed quote")
 			}
 			inWord, quoted = true, true
-		case c == ' ' || c == '\t' || c == '\n':
+		case '\\':
+			i++
+			if i >= len(s) {
+				return nil, errors.New("Exec: lone \\ at the end")
+			}
+			cur.WriteByte(s[i])
+			inWord = true
+		case ' ', '\t', '\n':
 			if inWord {
 				out = append(out, word{cur.String(), quoted})
 				cur.Reset()
 				inWord, quoted = false, false
 			}
 		default:
-			if quoted {
-				return nil, errors.New("Exec: no space after a closing quote")
-			}
 			cur.WriteByte(c)
 			inWord = true
 		}

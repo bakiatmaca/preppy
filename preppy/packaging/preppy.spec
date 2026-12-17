@@ -5,7 +5,7 @@
 # (preppy/ and preppy-shell-extension/ of the same repository).
 
 Name:           preppy
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Record and restore the applications of a GNOME session
 
@@ -91,5 +91,11 @@ EOF
 %{_datadir}/gnome-shell/extensions/preppy@bakiatmaca.github.io/
 
 %changelog
+* Thu Dec 17 2026 krundev <krundev@example.com> - 0.2.0-1
+- Named profiles: ppsave stop <name>, pprestore [<name>], preppy profiles,
+  ppsave forget [<name>]
+- The only window of the calling terminal no longer counts as already open
+- Parse quotes in Exec like GLib
+
 * Tue Dec 15 2026 krundev <krundev@example.com> - 0.1.0-1
 - First package

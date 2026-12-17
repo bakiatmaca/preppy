@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -12,11 +11,16 @@ import (
 	"github.com/bakiatmaca/preppy/preppy/internal/cliclient"
 )
 
-// restoreOpts are the flags of preppy restore.
-type restoreOpts struct{ dryRun, yes bool }
+// restoreOpts are the arguments of preppy restore. named is false without a
+// profile name: the profile is then chosen (specs/profiles FR-605).
+type restoreOpts struct {
+	dryRun, yes bool
+	profile     string
+	named       bool
+}
 
-// restoreFlags reads --dry-run and --yes, each at most once, in any order;
-// anything else is a usage error.
+// restoreFlags reads [<name>], --dry-run and --yes, each at most once, in any
+// order; anything else is a usage error.
 func restoreFlags(args []string) (restoreOpts, bool) {
 	var o restoreOpts
 	for _, a := range args {
@@ -25,6 +29,8 @@ func restoreFlags(args []string) (restoreOpts, bool) {
 			o.dryRun = true
 		case a == "--yes" && !o.yes:
 			o.yes = true
+		case !strings.HasPrefix(a, "-") && !o.named:
+			o.profile, o.named = a, true
 		default:
 			return o, false
 		}
@@ -32,22 +38,32 @@ func restoreFlags(args []string) (restoreOpts, bool) {
 	return o, true
 }
 
-// restoreCmd is preppy restore (specs/restore FR-304, FR-309): the plan and
+// restoreCmd is preppy restore (specs/restore FR-304, FR-309; specs/profiles
+// FR-604, FR-605): the profile is chosen if it was not named, then the plan and
 // the pre-check report at once on stdout, then "Continue? [y/N]". Only "y"
 // or "yes" (any case) goes on; anything else, an empty answer and EOF cancel
 // with exit 0 and RestoreRun is not called. --dry-run stops after the report, --yes
 // does not ask.
 func restoreCmd(o restoreOpts, in io.Reader, out, errOut io.Writer, connect func() (session, error)) int {
 	return withSession(errOut, connect, func(ctx context.Context, s session, minor uint32) int {
-		if r := cliclient.RequireRestore(minor); r.Name() != "" {
+		if r := cliclient.RequireProfiles(minor); r.Name() != "" {
 			return fail(errOut, r)
 		}
+		profile := o.profile
+		if !o.named {
+			name, code, ok := chooseProfile(o.yes, in, out, errOut)
+			if !ok {
+				return code
+			}
+			profile = name
+		}
 		pctx, cancel := context.WithTimeout(ctx, cliclient.PlanCallTimeout)
-		id, plan, warns, r := cliclient.RestorePlan(pctx, s.caller())
+		id, plan, warns, r := cliclient.RestorePlan(pctx, s.caller(), profile)
 		cancel()
 		if r.Name() != "" {
 			return fail(errOut, r)
 		}
+		fmt.Fprintf(out, "Profile: %s\n", profile)
 		fmt.Fprint(out, planReport(plan, warns))
 		if o.dryRun {
 			return 0
@@ -58,10 +74,10 @@ func restoreCmd(o restoreOpts, in io.Reader, out, errOut io.Writer, connect func
 		}
 		if !o.yes {
 			fmt.Fprint(out, "Continue? [y/N] ")
-			line, _ := bufio.NewReader(in).ReadString('\n')
+			line, eof := readLine(in)
 			if !confirmed(line) {
-				if !strings.HasSuffix(line, "\n") {
-					fmt.Fprintln(out) // EOF: end the prompt line
+				if eof {
+					fmt.Fprintln(out) // end the prompt line
 				}
 				fmt.Fprintln(out, "Cancelled")
 				return 0

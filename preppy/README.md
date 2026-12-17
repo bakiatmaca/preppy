@@ -15,7 +15,7 @@ Requires GNOME Shell 51 on Wayland.
 ### Fedora package
 
 ```sh
-sudo dnf install ./preppy-0.1.0-1.fc45.x86_64.rpm
+sudo dnf install ./preppy-0.2.0-1.fc45.x86_64.rpm
 ```
 
 The package contains the daemon, the client and the extension. To build it,
@@ -102,10 +102,37 @@ pprestore         # after a reboot: show the plan, ask, reopen
 pprestore --dry-run
 ```
 
-The recording is stored in `~/.local/state/preppy/recording.json`
+Windows that were open before `ppsave start` are not recorded. On restore,
+an application that already has a window is skipped; the terminal window in
+which you run `pprestore` does not count, if it is the only window of that
+terminal.
+
+### Profiles
+
+Keep several recordings under names and choose one after each boot:
+
+```sh
+ppsave stop coding-work      # write the recording to the profile coding-work
+preppy profiles              # list: name, date of the file, number of windows
+pprestore coding-work        # restore that profile
+pprestore                    # with several profiles: shows the list and asks
+ppsave forget coding-work    # remove that profile
+```
+
+Names are lower-case letters and digits, separated by single dashes. Without
+a name, `ppsave stop` writes the profile `default` and replaces it without
+asking; an existing named profile is replaced only after a question (`--yes`
+skips it). `pprestore --yes` asks nothing: with several profiles it restores
+`default`. preppy closes no windows: close them yourself before you restore
+another profile in the same session.
+
+### Stored data
+
+The profile `default` is stored in `~/.local/state/preppy/recording.json`
 (`$XDG_STATE_HOME/preppy/` when set; recordings made before version 3 of the
 file format are read from `~/.config/preppy/` and moved by the next
-`ppsave stop`). Remove it with `ppsave forget`.
+`ppsave stop` without a name), the others in `profiles/<name>.json` in the same
+directory. Remove them with `ppsave forget [<name>]`.
 
 The recording keeps what restore needs: application ids, window places, the
 masked command lines and working directories of the recorded windows, and the

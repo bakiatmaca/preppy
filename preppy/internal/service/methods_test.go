@@ -18,10 +18,17 @@ type fakeRecorder struct {
 	start extproto.Result
 	stop  daemon.StopResult
 	res   extproto.Result
+	// profile, if set, gets the profile of Stop.
+	profile *string
 }
 
-func (f fakeRecorder) Start() extproto.Result                     { return f.start }
-func (f fakeRecorder) Stop() (daemon.StopResult, extproto.Result) { return f.stop, f.res }
+func (f fakeRecorder) Start() extproto.Result { return f.start }
+func (f fakeRecorder) Stop(profile string) (daemon.StopResult, extproto.Result) {
+	if f.profile != nil {
+		*f.profile = profile
+	}
+	return f.stop, f.res
+}
 
 // Success: no error; RecordStop returns path, window count and warnings
 // (never a nil array on the bus).
@@ -61,9 +68,13 @@ type fakeRestorer struct {
 	warns   []string
 	res     extproto.Result
 	gotID   string
+	// profile and caller are the arguments of Plan.
+	profile string
+	caller  uint32
 }
 
-func (f *fakeRestorer) Plan() (string, restore.Plan, []string, extproto.Result) {
+func (f *fakeRestorer) Plan(profile string, caller uint32) (string, restore.Plan, []string, extproto.Result) {
+	f.profile, f.caller = profile, caller
 	return f.id, f.plan, f.warns, f.res
 }
 
@@ -115,5 +126,38 @@ func TestRestoreMethodsErrors(t *testing.T) {
 	rs, warns, err := m.RestoreRun("", "x")
 	if err == nil || err.Name != ErrorPrefix+"PlanStale" || err.Body[0] != "unknown plan" || rs == nil || warns == nil {
 		t.Errorf("RestoreRun error = %#v (%v %v)", err, rs, warns)
+	}
+}
+
+// specs/profiles FR-608, FR-609: the old methods mean the default profile, the
+// new ones pass the name; the plan gets the caller's pid; only the connection
+// that made the plan of a profile may run it.
+func TestProfileMethods(t *testing.T) {
+	var stopped string
+	f := &fakeRestorer{id: "p1"}
+	m := methods{rec: fakeRecorder{profile: &stopped}, res: f, owner: &planOwner{},
+		caller: &callerCheck{fakePeer{uid: 1000, pid: 42}, 1000, statFn(nil)}}
+	if _, _, _, err := m.RecordStop(":1.5"); err != nil || stopped != "default" {
+		t.Errorf("RecordStop: profile %q, %v", stopped, err)
+	}
+	if _, _, _, err := m.RecordStopProfile(":1.5", "coding-work"); err != nil || stopped != "coding-work" {
+		t.Errorf("RecordStopProfile: profile %q, %v", stopped, err)
+	}
+	if _, _, _, err := m.RestorePlan(":1.5"); err != nil || f.profile != "default" || f.caller != 42 {
+		t.Errorf("RestorePlan: profile %q caller %d, %v", f.profile, f.caller, err)
+	}
+	if _, _, _, err := m.RestorePlanProfile(":1.5", "coding-work"); err != nil || f.profile != "coding-work" || f.caller != 42 {
+		t.Errorf("RestorePlanProfile: profile %q caller %d, %v", f.profile, f.caller, err)
+	}
+	if _, _, err := m.RestoreRun(":1.6", "p1"); err == nil || err.Name != ErrorPrefix+"PlanStale" {
+		t.Errorf("RestoreRun from another connection: %v", err)
+	}
+	m.caller.uid = 1
+	stopped, f.profile = "", ""
+	if _, _, _, err := m.RecordStopProfile(":1.5", "x"); err == nil || stopped != "" {
+		t.Errorf("denied RecordStopProfile: %q %v", stopped, err)
+	}
+	if _, _, _, err := m.RestorePlanProfile(":1.5", "x"); err == nil || f.profile != "" {
+		t.Errorf("denied RestorePlanProfile: %q %v", f.profile, err)
 	}
 }

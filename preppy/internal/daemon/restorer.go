@@ -72,6 +72,9 @@ type RestorerDeps struct {
 	NewID func() string
 	// SerialKey is the key of the monitor serial hash (record.HashSerial).
 	SerialKey []byte
+	// Parents are the parent processes of a pid, nearest first
+	// (procctx.ParentPIDs; specs/profiles FR-609); nil: not known.
+	Parents func(pid uint32) []uint32
 }
 
 // Restorer runs restores (specs/restore FR-304…FR-311): RestorePlan and
@@ -158,20 +161,26 @@ func oldExtensionWarning(v uint32) string {
 	return fmt.Sprintf("ExtensionIncompatible: extension version %d, PlaceWindow needs at least %d; windows will not be placed", v, extproto.MinPlaceWindowMinor)
 }
 
-// Plan reads the recording and makes the plan (RestorePlan; FR-301…FR-304,
-// FR-310). Nothing is started. The plan replaces the previous one.
-func (r *Restorer) Plan() (string, restore.Plan, []string, extproto.Result) {
+// Plan reads the recording of profile and makes the plan (RestorePlan;
+// FR-301…FR-304, FR-310; specs/profiles FR-604). caller is the pid of the
+// process that asks for it, 0 if unknown: the window it runs in does not count
+// as open (profiles FR-609). Nothing is started. The plan replaces the
+// previous one.
+func (r *Restorer) Plan(profile string, caller uint32) (string, restore.Plan, []string, extproto.Result) {
+	if !recording.ValidProfile(profile) {
+		return "", restore.Plan{}, nil, extproto.ProfileInvalid(recording.ProfileNameError(profile))
+	}
 	if !r.enter() {
 		return "", restore.Plan{}, nil, extproto.RestoreActive()
 	}
 	defer r.leave()
 
-	path, err := recording.Path(r.deps.Getenv)
+	path, err := recording.ProfilePath(r.deps.Getenv, profile)
 	if err != nil {
 		return "", restore.Plan{}, nil, extproto.RecordingInvalid(err.Error())
 	}
 	data, err := r.deps.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) && profile == recording.DefaultProfile {
 		// A recording made before schema 3 is in the config directory.
 		if legacy, lerr := recording.LegacyPath(r.deps.Getenv); lerr == nil {
 			if d, e := r.deps.ReadFile(legacy); !errors.Is(e, fs.ErrNotExist) {
@@ -181,6 +190,9 @@ func (r *Restorer) Plan() (string, restore.Plan, []string, extproto.Result) {
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+		if profile != recording.DefaultProfile {
+			path = "profile " + profile + ": " + path
+		}
 		return "", restore.Plan{}, nil, extproto.RecordingMissing(path)
 	case err != nil:
 		return "", restore.Plan{}, nil, extproto.RecordingInvalid(err.Error())
@@ -193,6 +205,9 @@ func (r *Restorer) Plan() (string, restore.Plan, []string, extproto.Result) {
 	var warns []string
 	snap, res := r.checker.Begin()
 	open := restore.Open{Windows: snap.Windows}
+	if caller != 0 && r.deps.Parents != nil {
+		open.Caller = restore.CallerWindow(snap.Windows, r.deps.Parents(caller))
+	}
 	switch {
 	case fatalInRestore(res):
 		return "", restore.Plan{}, nil, res

@@ -62,28 +62,36 @@ func newCallerCheck(conn *dbus.Conn) *callerCheck {
 // check returns nil if sender may call, otherwise an AccessDenied error.
 // The reason is not sent to the peer.
 func (c *callerCheck) check(sender dbus.Sender) *dbus.Error {
-	if err := c.reason(string(sender)); err != nil {
-		return &dbus.Error{Name: AccessDenied, Body: []any{"caller is not allowed"}}
-	}
-	return nil
+	_, err := c.allow(sender)
+	return err
 }
 
-func (c *callerCheck) reason(sender string) error {
+// allow is check that also returns the caller's process id.
+func (c *callerCheck) allow(sender dbus.Sender) (uint32, *dbus.Error) {
+	pid, err := c.inspect(string(sender))
+	if err != nil {
+		return 0, &dbus.Error{Name: AccessDenied, Body: []any{"caller is not allowed"}}
+	}
+	return pid, nil
+}
+
+// inspect returns the process id of sender, or why it may not call.
+func (c *callerCheck) inspect(sender string) (uint32, error) {
 	if sender == "" {
-		return errors.New("no sender")
+		return 0, errors.New("no sender")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), callerTimeout)
 	defer cancel()
 	uid, err := c.peer.UnixUser(ctx, sender)
 	if err != nil {
-		return fmt.Errorf("unix user: %w", err)
+		return 0, fmt.Errorf("unix user: %w", err)
 	}
 	if uid != c.uid {
-		return fmt.Errorf("uid %d is not %d", uid, c.uid)
+		return 0, fmt.Errorf("uid %d is not %d", uid, c.uid)
 	}
 	pid, err := c.peer.ProcessID(ctx, sender)
 	if err != nil {
-		return fmt.Errorf("process id: %w", err)
+		return 0, fmt.Errorf("process id: %w", err)
 	}
 	// A Flatpak app, and the xdg-dbus-proxy that carries its bus traffic,
 	// see /.flatpak-info in their root (the check xdg-desktop-portal uses).
@@ -91,11 +99,11 @@ func (c *callerCheck) reason(sender string) error {
 	_, err = c.stat("/proc/" + strconv.FormatUint(uint64(pid), 10) + "/root/.flatpak-info")
 	switch {
 	case err == nil:
-		return errors.New("sandboxed (Flatpak)")
+		return 0, errors.New("sandboxed (Flatpak)")
 	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("cannot inspect caller: %w", err)
+		return 0, fmt.Errorf("cannot inspect caller: %w", err)
 	}
-	return nil
+	return pid, nil
 }
 
 // planOwner binds the last plan id to the connection that asked for it:

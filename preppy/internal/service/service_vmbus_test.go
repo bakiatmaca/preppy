@@ -123,7 +123,9 @@ func TestService(t *testing.T) {
 			sigs = append(sigs, sig+")")
 		}
 		want := "RecordStart() RecordStop(out s path;out u windows;out as warnings;) " +
+			"RecordStopProfile(in s profile;out s path;out u windows;out as warnings;) " +
 			"RestorePlan(out s plan_id;out aa{sv} plan;out as warnings;) " +
+			"RestorePlanProfile(in s profile;out s plan_id;out aa{sv} plan;out as warnings;) " +
 			"RestoreRun(in s plan_id;out aa{sv} results;out as warnings;)"
 		if strings.Join(sigs, " ") != want {
 			t.Errorf("methods = %q, want %q (docs/protocol.md §3.1)", strings.Join(sigs, " "), want)
@@ -137,13 +139,13 @@ func TestService(t *testing.T) {
 		}
 	})
 
-	t.Run("Version is 3", func(t *testing.T) {
+	t.Run("Version is 4", func(t *testing.T) {
 		v, err := client.Object(BusName, Path).GetProperty(Interface + ".Version")
 		if err != nil {
 			t.Fatalf("Get Version: %v", err)
 		}
-		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 3 {
-			t.Errorf("Version = %v (%s), want uint32 3", v.Value(), v.Signature())
+		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 4 {
+			t.Errorf("Version = %v (%s), want uint32 4", v.Value(), v.Signature())
 		}
 	})
 
@@ -175,6 +177,22 @@ func TestService(t *testing.T) {
 			t.Fatalf("RestorePlan error = %#v, want %sRecordingMissing with the path", err, ErrorPrefix)
 		}
 		t.Logf("RestorePlan: %s %v", e.Name, e.Body)
+	})
+
+	// specs/profiles AC-601, AC-604: the daemon checks the name itself.
+	t.Run("profiles", func(t *testing.T) {
+		for _, c := range []struct{ method, profile, result, detail string }{
+			{"RecordStopProfile", "../x", "ProfileInvalid", "../x"},
+			{"RestorePlanProfile", "../x", "ProfileInvalid", "../x"},
+			{"RecordStopProfile", "coding-work", "NoRecording", ""},
+			{"RestorePlanProfile", "coding-work", "RecordingMissing", "/preppy/profiles/coding-work.json"},
+		} {
+			err := client.Object(BusName, Path).Call(Interface+"."+c.method, 0, c.profile).Err
+			var e dbus.Error
+			if !errors.As(err, &e) || e.Name != ErrorPrefix+c.result || len(e.Body) != 1 || !strings.Contains(e.Body[0].(string), c.detail) {
+				t.Errorf("%s(%q) error = %#v, want %s with %q", c.method, c.profile, err, c.result, c.detail)
+			}
+		}
 	})
 
 	t.Run("RestoreRun with an unknown plan", func(t *testing.T) {

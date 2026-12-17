@@ -45,15 +45,15 @@ func exec(cmd string) resolve.Launch {
 }
 
 // openWindows builds GetWindows records through the real parser. Each spec
-// is "app_id|WINDOW_TYPE|transient_for|id|stable_sequence"; trailing fields
-// may be left out (NORMAL, none, position + 1, position + 1).
+// is "app_id|WINDOW_TYPE|transient_for|id|stable_sequence|pid"; trailing
+// fields may be left out (NORMAL, none, position + 1, position + 1, absent).
 func openWindows(t *testing.T, specs ...string) []extproto.Window {
 	t.Helper()
 	type rect4 struct{ X, Y, W, H int32 }
 	type mon4 struct{ C, V, P, S string }
 	var recs []map[string]dbus.Variant
 	for i, s := range specs {
-		f := strings.Split(s+"||||", "|")
+		f := strings.Split(s+"|||||", "|")
 		id, seq := strconv.Itoa(i+1), uint32(i+1)
 		if f[3] != "" {
 			id = f[3]
@@ -65,12 +65,13 @@ func openWindows(t *testing.T, specs ...string) []extproto.Window {
 			}
 			seq = uint32(n)
 		}
+		pid, _ := strconv.Atoi(f[5])
 		typ := f[1]
 		if typ == "" {
 			typ = "NORMAL"
 		}
 		r := map[string]any{
-			"id": id, "stable_sequence": seq, "pid": uint32(0),
+			"id": id, "stable_sequence": seq, "pid": uint32(pid),
 			"app_id": f[0], "gtk_application_id": "", "sandboxed_app_id": "", "wm_class": "",
 			"window_type": typ, "transient_for": f[2], "client_type": "WAYLAND",
 			"frame_rect": rect4{0, 0, 100, 100}, "monitor": mon4{"eDP-1", "", "", ""},

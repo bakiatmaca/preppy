@@ -62,7 +62,7 @@ func runCLI(argv []string, s *fakeSession, connErr error) (code int, out, errOut
 }
 
 func TestSaveStart(t *testing.T) {
-	s := &fakeSession{minor: 1}
+	s := &fakeSession{minor: 4}
 	code, out, errOut := runCLI([]string{"preppy", "save", "start"}, s, nil)
 	if code != 0 || !strings.Contains(out, "ppsave stop") || errOut != "" {
 		t.Errorf("code %d out %q err %q", code, out, errOut)
@@ -73,7 +73,7 @@ func TestSaveStart(t *testing.T) {
 }
 
 func TestSaveStop(t *testing.T) {
-	s := &fakeSession{minor: 1, body: []any{"/c/preppy/recording.json", uint32(3), []string{"Could not read monitor information: x"}}}
+	s := &fakeSession{minor: 4, body: []any{"/c/preppy/recording.json", uint32(3), []string{"Could not read monitor information: x"}}}
 	code, out, errOut := runCLI([]string{"preppy", "save", "stop"}, s, nil)
 	if code != 0 || !strings.Contains(out, "/c/preppy/recording.json") || !strings.Contains(out, "3 window(s)") {
 		t.Errorf("code %d out %q", code, out)
@@ -89,7 +89,7 @@ func TestSaveResults(t *testing.T) {
 		"RecordingActive": 13, "NoRecording": 14, "NothingRecorded": 15, "RecordWriteFailed": 16,
 		"ShellRestarted": 5, "ExtensionMissing": 2,
 	} {
-		s := &fakeSession{minor: 1, err: dbus.Error{Name: service.ErrorPrefix + name, Body: []any{"d"}}}
+		s := &fakeSession{minor: 4, err: dbus.Error{Name: service.ErrorPrefix + name, Body: []any{"d"}}}
 		got, out, errOut := runCLI([]string{"preppy", "save", "stop"}, s, nil)
 		if got != code || out != "" || !strings.HasPrefix(errOut, "preppy: ") || len(errOut) < 12 {
 			t.Errorf("%s: code %d out %q err %q; want %d", name, got, out, errOut, code)
@@ -118,13 +118,13 @@ func TestSaveHandshake(t *testing.T) {
 func TestPpsaveSameAsPreppySave(t *testing.T) {
 	sessions := func() []*fakeSession {
 		return []*fakeSession{
-			{minor: 1},
-			{minor: 1, body: []any{"/p", uint32(1), []string{"w"}}},
-			{minor: 1, err: dbus.Error{Name: service.ErrorPrefix + "NoRecording", Body: []any{""}}},
+			{minor: 4},
+			{minor: 4, body: []any{"/p", uint32(1), []string{"w"}}},
+			{minor: 4, err: dbus.Error{Name: service.ErrorPrefix + "NoRecording", Body: []any{""}}},
 			{minor: 0},
 		}
 	}
-	for _, sub := range [][]string{{"start"}, {"stop"}, {}, {"bogus"}, {"stop", "extra"}} {
+	for _, sub := range [][]string{{"start"}, {"stop"}, {}, {"bogus"}, {"stop", "extra"}, {"stop", "Not Valid"}, {"stop", "x", "y"}, {"forget"}, {"forget", "x"}} {
 		a, b := sessions(), sessions()
 		for i := range a {
 			c1, o1, e1 := runCLI(append([]string{"/usr/bin/ppsave"}, sub...), a[i], nil)
@@ -139,7 +139,8 @@ func TestPpsaveSameAsPreppySave(t *testing.T) {
 // Usage errors exit 64 (EX_USAGE), a code no result uses, without connecting.
 func TestUsage(t *testing.T) {
 	for _, argv := range [][]string{
-		{"preppy", "save"}, {"preppy", "save", "bogus"}, {"preppy", "bogus"}, {"ppsave"}, {"preppy", "save", "stop", "x"},
+		{"preppy", "save"}, {"preppy", "save", "bogus"}, {"preppy", "bogus"}, {"ppsave"}, {"preppy", "save", "stop", "x", "y"}, {"ppsave", "stop", "-a"}, {"ppsave", "stop", "--yes", "--yes"},
+		{"ppsave", "forget", "x", "y"}, {"preppy", "profiles", "x"},
 	} {
 		connected := false
 		var o, e bytes.Buffer
@@ -155,7 +156,7 @@ func TestVersionAndHandshake(t *testing.T) {
 	if code, out, _ := runCLI([]string{"preppy", "--version"}, nil, nil); code != 0 || !strings.HasPrefix(out, "preppy ") {
 		t.Errorf("--version: %d %q", code, out)
 	}
-	s := &fakeSession{minor: 1}
+	s := &fakeSession{minor: 4}
 	if code, out, errOut := runCLI([]string{"preppy"}, s, nil); code != 0 || out != "" || errOut != "" || len(s.calls) != 0 {
 		t.Errorf("handshake: %d %q %q %q", code, out, errOut, s.calls)
 	}

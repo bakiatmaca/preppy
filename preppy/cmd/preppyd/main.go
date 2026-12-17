@@ -24,6 +24,7 @@ import (
 	"github.com/bakiatmaca/preppy/preppy/internal/display"
 	"github.com/bakiatmaca/preppy/preppy/internal/filemanager"
 	"github.com/bakiatmaca/preppy/preppy/internal/launch"
+	"github.com/bakiatmaca/preppy/preppy/internal/procctx"
 	"github.com/bakiatmaca/preppy/preppy/internal/record"
 	"github.com/bakiatmaca/preppy/preppy/internal/resolve"
 	"github.com/bakiatmaca/preppy/preppy/internal/service"
@@ -151,5 +152,6 @@ func newRestorer(conn *dbus.Conn) *daemon.Restorer {
 		Now:                     time.Now,
 		Sleep:                   time.Sleep,
 		SerialKey:               machineID(),
+		Parents:                 func(pid uint32) []uint32 { return procctx.ParentPIDs(os.DirFS("/proc"), pid) },
 	})
 }

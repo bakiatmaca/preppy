@@ -14,21 +14,6 @@ import (
 	"github.com/bakiatmaca/preppy/preppy/internal/service"
 )
 
-// MinRestoreMinor is the oldest io.github.bakiatmaca.Preppy1 minor version
-// with RestorePlan and RestoreRun as this CLI reads them (docs/protocol.md
-// §4: v1.2 added the methods, v1.3 the plan record key documents; every key
-// is required, §3.2).
-const MinRestoreMinor uint32 = 3
-
-// RequireRestore checks the handshake's minor version for the restore
-// methods: an older daemon is DaemonIncompatible (exit 7).
-func RequireRestore(minor uint32) extproto.Result {
-	if minor < MinRestoreMinor {
-		return extproto.DaemonIncompatible(fmt.Sprintf("preppyd interface version 1.%d, restore needs 1.%d", minor, MinRestoreMinor))
-	}
-	return extproto.Result{}
-}
-
 // PlanEntry is one plan record (docs/protocol.md §3.2).
 type PlanEntry struct {
 	Order     uint32
@@ -70,9 +55,10 @@ func RunTimeout(plan []PlanEntry) time.Duration {
 	return time.Duration(n)*30*time.Second + 30*time.Second
 }
 
-// RestorePlan asks preppyd for the plan (FR-301…FR-304, FR-310).
-func RestorePlan(ctx context.Context, c bus.Caller) (string, []PlanEntry, []string, extproto.Result) {
-	body, err := c.Call(ctx, service.BusName, service.Path, service.Interface+".RestorePlan", 0)
+// RestorePlan asks preppyd for the plan of profile (FR-301…FR-304, FR-310;
+// specs/profiles FR-604). It needs MinProfileMinor.
+func RestorePlan(ctx context.Context, c bus.Caller, profile string) (string, []PlanEntry, []string, extproto.Result) {
+	body, err := c.Call(ctx, service.BusName, service.Path, service.Interface+".RestorePlanProfile", 0, profile)
 	if err != nil {
 		return "", nil, nil, callResult(err)
 	}
@@ -85,14 +71,14 @@ func RestorePlan(ctx context.Context, c bus.Caller) (string, []PlanEntry, []stri
 			for i, r := range recs {
 				e, err := planEntry(r)
 				if err != nil {
-					return "", nil, nil, extproto.DaemonFailed(fmt.Sprintf("RestorePlan: record %d: %v", i+1, err))
+					return "", nil, nil, extproto.DaemonFailed(fmt.Sprintf("RestorePlanProfile: record %d: %v", i+1, err))
 				}
 				plan = append(plan, e)
 			}
 			return id, plan, warns, extproto.Result{}
 		}
 	}
-	return "", nil, nil, extproto.DaemonFailed(fmt.Sprintf("RestorePlan: unexpected reply %v", body))
+	return "", nil, nil, extproto.DaemonFailed(fmt.Sprintf("RestorePlanProfile: unexpected reply %v", body))
 }
 
 // RestoreRun runs the confirmed plan (FR-305…FR-311). The caller bounds ctx

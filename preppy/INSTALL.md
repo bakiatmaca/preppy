@@ -20,15 +20,15 @@ In the `preppy` directory of the repository:
 
 ```sh
 # The version must match "Version:" in packaging/preppy.spec.
-grep '^Version:' packaging/preppy.spec          # -> 0.1.0
+grep '^Version:' packaging/preppy.spec          # -> 0.2.0
 
 # The tree should be clean: "make dist" packs the working tree,
 # uncommitted changes included (it only prints a warning).
 # This lists the changes of the whole repository, both projects included.
 git status --short
 
-make VERSION=0.1.0 dist                               # preppy-0.1.0.tar.gz, with vendor/
-make -C ../preppy-shell-extension VERSION=0.1.0 dist  # preppy-shell-extension-0.1.0.tar.gz
+make VERSION=0.2.0 dist                               # preppy-0.2.0.tar.gz, with vendor/
+make -C ../preppy-shell-extension VERSION=0.2.0 dist  # preppy-shell-extension-0.2.0.tar.gz
 ```
 
 `make dist` runs `go mod vendor`, which needs network access or a Go module
@@ -37,8 +37,8 @@ cache that already holds the dependencies. The RPM build itself is offline.
 ## 2. Copy the archives and the spec to the VM (dev machine)
 
 ```sh
-scp preppy-0.1.0.tar.gz \
-    ../preppy-shell-extension/preppy-shell-extension-0.1.0.tar.gz \
+scp preppy-0.2.0.tar.gz \
+    ../preppy-shell-extension/preppy-shell-extension-0.2.0.tar.gz \
     packaging/preppy.spec \
     preppy-vm:
 ```
@@ -66,7 +66,7 @@ Put the sources in place and build:
 
 ```sh
 mkdir -p ~/rpmbuild/SOURCES ~/rpmbuild/SPECS
-mv ~/preppy-0.1.0.tar.gz ~/preppy-shell-extension-0.1.0.tar.gz ~/rpmbuild/SOURCES/
+mv ~/preppy-0.2.0.tar.gz ~/preppy-shell-extension-0.2.0.tar.gz ~/rpmbuild/SOURCES/
 mv ~/preppy.spec ~/rpmbuild/SPECS/
 
 toolbox run -c preppy-build rpmbuild -ba ~/rpmbuild/SPECS/preppy.spec 2>&1 \
@@ -78,14 +78,14 @@ status says nothing about the build; `PIPESTATUS[0]` is the status of
 `rpmbuild`.) The `%check` section runs the Go tests; every package must
 report `ok`.
 
-Output in `~/rpmbuild/RPMS/x86_64/`: `preppy-0.1.0-1.fc45.x86_64.rpm`, plus
+Output in `~/rpmbuild/RPMS/x86_64/`: `preppy-0.2.0-1.fc45.x86_64.rpm`, plus
 `-debuginfo` and `-debugsource` packages, which you do not need to install.
 The source package is in `~/rpmbuild/SRPMS/`.
 
 ## 4. Check the package (VM)
 
 ```sh
-RPM=~/rpmbuild/RPMS/x86_64/preppy-0.1.0-1.fc45.x86_64.rpm
+RPM=~/rpmbuild/RPMS/x86_64/preppy-0.2.0-1.fc45.x86_64.rpm
 
 toolbox run -c preppy-build rpmlint ~/rpmbuild/SPECS/preppy.spec "$RPM"
 rpm -qlvp "$RPM"
@@ -141,7 +141,7 @@ another session (for example SSH) is open.
 First install:
 
 ```sh
-sudo dnf install ~/rpmbuild/RPMS/x86_64/preppy-0.1.0-1.fc45.x86_64.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/preppy-0.2.0-1.fc45.x86_64.rpm
 ```
 
 At the end of the transaction the package prints what is left to do (step 6):
@@ -156,12 +156,12 @@ After an upgrade, log out and back in, and run: systemctl --user stop preppyd
 ```
 
 If the same version and release are already installed (a rebuild of
-`0.1.0-1`), `dnf install` does nothing and only says the package is already
+`0.2.0-1`), `dnf install` does nothing and only says the package is already
 installed. Reinstall it instead, or raise `Release:` in the spec before
 building:
 
 ```sh
-sudo dnf reinstall ~/rpmbuild/RPMS/x86_64/preppy-0.1.0-1.fc45.x86_64.rpm
+sudo dnf reinstall ~/rpmbuild/RPMS/x86_64/preppy-0.2.0-1.fc45.x86_64.rpm
 ```
 
 On an upgrade or a reinstall, a daemon that is already running keeps using the
@@ -251,6 +251,9 @@ ppsave stop         # "Recording written: ~/.local/state/preppy/recording.json (
 pprestore --yes     # the application opens at the same place and size
 ```
 
+`ppsave stop <name>` and `pprestore <name>` use a named profile instead of
+`default`; see "Profiles" in [README.md](README.md).
+
 ### What the errors mean
 
 | Output (exit code) | Cause | Fix |
@@ -272,5 +275,6 @@ systemctl --user stop preppyd
 sudo dnf remove preppy
 ```
 
-Recordings in `~/.local/state/preppy/` are not removed (`ppsave forget` removes them). Log out and back in to
-unload the extension from the running GNOME Shell.
+Recordings in `~/.local/state/preppy/` are not removed. Before
+uninstalling, `ppsave forget` removes the default profile and `ppsave forget <name>`
+a named one; afterwards, delete the directory. Log out and back in to unload the extension from the running GNOME Shell.

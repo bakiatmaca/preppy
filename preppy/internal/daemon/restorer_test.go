@@ -47,6 +47,7 @@ type fwin struct {
 	appearAt   time.Time
 	stuck      bool // placement is ignored (position does not hold)
 	notApplied []string
+	pid        uint32
 }
 
 type world struct {
@@ -98,7 +99,7 @@ func (w *world) GetWindows(context.Context) (extproto.ShellID, []map[string]dbus
 		}
 		recs = append(recs, map[string]dbus.Variant{
 			"id": dbus.MakeVariant(f.id), "stable_sequence": dbus.MakeVariant(f.seq),
-			"pid": dbus.MakeVariant(uint32(0)), "app_id": dbus.MakeVariant(f.appID),
+			"pid": dbus.MakeVariant(f.pid), "app_id": dbus.MakeVariant(f.appID),
 			"gtk_application_id": dbus.MakeVariant(""), "sandboxed_app_id": dbus.MakeVariant(""),
 			"wm_class": dbus.MakeVariant(""), "window_type": dbus.MakeVariant(typ),
 			"transient_for": dbus.MakeVariant(""), "client_type": dbus.MakeVariant("WAYLAND"),
@@ -268,7 +269,13 @@ func rw(order int, app, mon string, x, y int32, stack uint32) recording.Window {
 
 func (e *restEnv) write(t *testing.T, ws ...recording.Window) {
 	t.Helper()
-	p := filepath.Join(e.cfg, "preppy", "recording.json")
+	e.writeProfile(t, "recording.json", ws...)
+}
+
+// writeProfile writes a recording to file in the state directory.
+func (e *restEnv) writeProfile(t *testing.T, file string, ws ...recording.Window) {
+	t.Helper()
+	p := filepath.Join(e.cfg, "preppy", file)
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +287,7 @@ func (e *restEnv) write(t *testing.T, ws ...recording.Window) {
 
 func (e *restEnv) planAndRun(t *testing.T) ([]restore.Result, []string) {
 	t.Helper()
-	id, _, _, res := e.r.Plan()
+	id, _, _, res := e.r.Plan("default", 0)
 	if res.Name() != "" {
 		t.Fatalf("Plan: %s %s", res.Name(), res.Detail())
 	}
@@ -356,18 +363,18 @@ func TestRestoreHappyPath(t *testing.T) {
 // AC-301 and friends: Plan errors, nothing launched.
 func TestRestorePlanErrors(t *testing.T) {
 	e := newRestEnv(t)
-	if _, _, _, res := e.r.Plan(); res.Name() != "RecordingMissing" || res.ExitCode() != 17 {
+	if _, _, _, res := e.r.Plan("default", 0); res.Name() != "RecordingMissing" || res.ExitCode() != 17 {
 		t.Errorf("missing: %s %d", res.Name(), res.ExitCode())
 	}
 	p := filepath.Join(e.cfg, "preppy", "recording.json")
 	os.MkdirAll(filepath.Dir(p), 0o700)
 	os.WriteFile(p, []byte(`{"schema_version": 9}`), 0o600)
-	if _, _, _, res := e.r.Plan(); res.Name() != "RecordingInvalid" || !strings.Contains(res.Detail(), "schema_version 9") {
+	if _, _, _, res := e.r.Plan("default", 0); res.Name() != "RecordingInvalid" || !strings.Contains(res.Detail(), "schema_version 9") {
 		t.Errorf("invalid: %s %q", res.Name(), res.Detail())
 	}
 	e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0))
 	e.world.verErr = &extproto.CallError{Name: "org.freedesktop.DBus.Error.ServiceUnknown"}
-	if _, _, _, res := e.r.Plan(); res.Name() != "ShellNotRunning" {
+	if _, _, _, res := e.r.Plan("default", 0); res.Name() != "ShellNotRunning" {
 		t.Errorf("no shell: %s", res.Name())
 	}
 	if len(e.launcher.launched) != 0 {
@@ -379,9 +386,9 @@ func TestRestorePlanErrors(t *testing.T) {
 func TestRestoreActive(t *testing.T) {
 	e := newRestEnv(t)
 	e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0))
-	id, _, _, _ := e.r.Plan()
+	id, _, _, _ := e.r.Plan("default", 0)
 	e.r.active = true
-	if _, _, _, res := e.r.Plan(); res.Name() != "RestoreActive" || res.ExitCode() != 20 {
+	if _, _, _, res := e.r.Plan("default", 0); res.Name() != "RestoreActive" || res.ExitCode() != 20 {
 		t.Errorf("Plan: %s", res.Name())
 	}
 	if _, _, res := e.r.Run(id); res.Name() != "RestoreActive" {
@@ -416,7 +423,7 @@ func TestRestorePlanStale(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			e := newRestEnv(t)
 			e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0))
-			if _, _, _, res := e.r.Plan(); res.Name() != "" {
+			if _, _, _, res := e.r.Plan("default", 0); res.Name() != "" {
 				t.Fatal(res.Name())
 			}
 			_, _, res := e.r.Run(c.change(e, t))
@@ -434,7 +441,7 @@ func TestRestorePlanStale(t *testing.T) {
 func TestRestorePlanNotYetStale(t *testing.T) {
 	e := newRestEnv(t)
 	e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0))
-	id, _, _, _ := e.r.Plan()
+	id, _, _, _ := e.r.Plan("default", 0)
 	e.clock.Sleep(PlanTTL)
 	if _, _, res := e.r.Run(id); res.Name() != "" {
 		t.Errorf("Run: %s %s", res.Name(), res.Detail())
@@ -524,7 +531,7 @@ func TestRestoreExtensionMissing(t *testing.T) {
 	e.world.verErr = &extproto.CallError{Name: "org.freedesktop.DBus.Error.UnknownMethod"}
 	e.world.info = state(2)
 	e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0), rw(2, "b.desktop", "Virtual-1", 0, 0, 1))
-	id, plan, pw, res := e.r.Plan()
+	id, plan, pw, res := e.r.Plan("default", 0)
 	if res.Name() != "" {
 		t.Fatal(res.Name())
 	}
@@ -556,7 +563,7 @@ func TestRestoreOldExtension(t *testing.T) {
 	e := newRestEnv(t)
 	e.world.version = 0
 	e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0))
-	_, _, pw, _ := e.r.Plan()
+	_, _, pw, _ := e.r.Plan("default", 0)
 	if len(pw) == 0 || !strings.HasPrefix(pw[0], "ExtensionIncompatible: extension version 0") {
 		t.Errorf("plan warnings %q", pw)
 	}
@@ -575,7 +582,7 @@ func TestRestoreOldExtension(t *testing.T) {
 func TestRestoreShellChanged(t *testing.T) {
 	e := newRestEnv(t)
 	e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0), rw(2, "b.desktop", "Virtual-1", 0, 0, 1))
-	id, _, _, _ := e.r.Plan()
+	id, _, _, _ := e.r.Plan("default", 0)
 	e.world.placeErr["w1"] = &extproto.CallError{Name: extproto.PlaceErrorPrefix + "ShellChanged"}
 	_, _, res := e.r.Run(id)
 	if res.Name() != "ShellRestarted" || res.ExitCode() != 5 {
@@ -590,7 +597,7 @@ func TestRestoreShellChanged(t *testing.T) {
 func TestRestoreShellIDChanges(t *testing.T) {
 	e := newRestEnv(t)
 	e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0))
-	id, _, _, _ := e.r.Plan()
+	id, _, _, _ := e.r.Plan("default", 0)
 	e.launcher.apps["a.desktop"] = &appBehaviour{delay: time.Second}
 	e.r.deps.Launcher = launcherFunc(func(ctx context.Context, l resolve.Launch) (string, error) {
 		e.world.shell = extproto.ShellID{PID: 1, StartTime: 2}
@@ -611,7 +618,7 @@ func TestRestorePartialAndNotPlaced(t *testing.T) {
 	e := newRestEnv(t)
 	e.write(t, rw(1, "stuck.desktop", "Virtual-2", 50, 60, 0), rw(2, "gone.desktop", "Virtual-1", 0, 0, 1), rw(3, "c.desktop", "Virtual-1", 0, 0, 2))
 	e.world.stuckApps["stuck.desktop"] = true
-	id, _, _, _ := e.r.Plan()
+	id, _, _, _ := e.r.Plan("default", 0)
 	e.world.placeErr["w2"] = &extproto.CallError{Name: extproto.PlaceErrorPrefix + "WindowNotFound"}
 	rs, _, res := e.r.Run(id)
 	if res.Name() != "" {
@@ -635,7 +642,7 @@ func TestRestoreNotApplied(t *testing.T) {
 	w := rw(1, "a.desktop", "Virtual-1", 0, 0, 0)
 	w.MaximizeFlags = 3
 	e.write(t, w)
-	id, _, _, _ := e.r.Plan()
+	id, _, _, _ := e.r.Plan("default", 0)
 	e.r.deps.Launcher = launcherFunc(func(ctx context.Context, l resolve.Launch) (string, error) {
 		s, err := e.launcher.Launch(ctx, l)
 		f := e.world.wins[len(e.world.wins)-1]
@@ -707,7 +714,7 @@ func TestRestoreWorkspacesOnlyOnPrimary(t *testing.T) {
 			e := newRestEnv(t)
 			e.r.deps.WorkspacesOnlyOnPrimary = tc.setting
 			e.write(t, rw(1, "a.desktop", "Virtual-1", 10, 10, 0), rw(2, "b.desktop", "Virtual-2", 10, 10, 1))
-			id, _, warns, res := e.r.Plan()
+			id, _, warns, res := e.r.Plan("default", 0)
 			if res.Name() != "" {
 				t.Fatalf("Plan: %s", res.Name())
 			}
@@ -768,7 +775,7 @@ func TestPlanHashedSerials(t *testing.T) {
 		t.Fatalf("clear serial written: %s", data)
 	}
 	os.WriteFile(p, data, 0o600)
-	_, plan, warns, res := e.r.Plan()
+	_, plan, warns, res := e.r.Plan("default", 0)
 	if res.Name() != "" {
 		t.Fatalf("Plan: %s", res.Name())
 	}
@@ -796,8 +803,86 @@ func TestPlanLegacyPath(t *testing.T) {
 	p := filepath.Join(legacy, "preppy", "recording.json")
 	os.MkdirAll(filepath.Dir(p), 0o700)
 	os.WriteFile(p, recording.Encode(recording.Recording{Windows: []recording.Window{rw(1, "a.desktop", "Virtual-1", 0, 0, 0)}, Monitors: nowMonitors}, e.clock.t), 0o600)
-	_, plan, _, res := e.r.Plan()
+	_, plan, _, res := e.r.Plan("default", 0)
 	if res.Name() != "" || len(plan.Entries) != 1 {
 		t.Errorf("Plan = %s, %d entries", res.Name(), len(plan.Entries))
+	}
+}
+
+// specs/profiles AC-604, AC-601: the plan is made from the file of the
+// profile; a missing one names it, also when an old default recording exists.
+func TestPlanProfile(t *testing.T) {
+	e := newRestEnv(t)
+	e.write(t, rw(1, "a.desktop", "Virtual-1", 0, 0, 0))
+	e.writeProfile(t, "profiles/coding-work.json", rw(1, "b.desktop", "Virtual-1", 0, 0, 0), rw(2, "c.desktop", "Virtual-1", 0, 0, 1))
+	for profile, want := range map[string]int{"default": 1, "coding-work": 2} {
+		if _, plan, _, res := e.r.Plan(profile, 0); res.Name() != "" || len(plan.Entries) != want {
+			t.Errorf("Plan(%q) = %s, %d entries; want %d", profile, res.Name(), len(plan.Entries), want)
+		}
+	}
+	if _, _, _, res := e.r.Plan("writing", 0); res.Name() != "RecordingMissing" || !strings.Contains(res.Message(), "profile writing") {
+		t.Errorf("missing profile: %s %q", res.Name(), res.Message())
+	}
+	if _, _, _, res := e.r.Plan("../recording", 0); res.Name() != "ProfileInvalid" || res.ExitCode() != 21 {
+		t.Errorf("invalid name: %s", res.Name())
+	}
+}
+
+// AC-608b: only a change of the planned profile makes the plan stale.
+func TestPlanProfileStale(t *testing.T) {
+	a, b := rw(1, "a.desktop", "Virtual-1", 0, 0, 0), rw(1, "b.desktop", "Virtual-1", 0, 0, 0)
+	e := newRestEnv(t)
+	e.writeProfile(t, "profiles/coding-work.json", a)
+	id, _, _, _ := e.r.Plan("coding-work", 0)
+	e.write(t, b)
+	if _, _, res := e.r.Run(id); res.Name() != "" {
+		t.Errorf("another profile changed: %s", res.Name())
+	}
+	e = newRestEnv(t)
+	e.writeProfile(t, "profiles/coding-work.json", a)
+	id, _, _, _ = e.r.Plan("coding-work", 0)
+	e.writeProfile(t, "profiles/coding-work.json", b)
+	if _, _, res := e.r.Run(id); res.Name() != "PlanStale" {
+		t.Errorf("the planned profile changed: %s", res.Name())
+	}
+}
+
+// AC-609, AC-609c: the records of the calling terminal's application open as
+// new windows and the calling window is not touched; from a process outside
+// the terminal they are already open.
+func TestRestoreFromTerminal(t *testing.T) {
+	e := newRestEnv(t)
+	e.r.deps.Parents = func(pid uint32) []uint32 {
+		if pid == 30 {
+			return []uint32{20, 10, 1}
+		}
+		return []uint32{1}
+	}
+	caller := e.world.add("term.desktop")
+	caller.pid = 10
+	before := *caller
+	e.write(t, rw(1, "term.desktop", "Virtual-1", 10, 20, 0), rw(2, "term.desktop", "Virtual-2", 30, 40, 1))
+
+	_, plan, _, _ := e.r.Plan("default", 31)
+	for _, x := range plan.Entries {
+		if x.Action != restore.ActionAlreadyOpen {
+			t.Errorf("outside the terminal: %s", x.Action)
+		}
+	}
+	id, _, _, res := e.r.Plan("default", 30)
+	if res.Name() != "" {
+		t.Fatal(res.Message())
+	}
+	rs, _, res := e.r.Run(id)
+	if got := statuses(rs); res.Name() != "" || !reflect.DeepEqual(got, []string{"placed", "placed"}) {
+		t.Errorf("Run: %s %v", res.Name(), got)
+	}
+	if !reflect.DeepEqual(*caller, before) || len(e.world.byApp("term.desktop")) != 3 {
+		t.Errorf("calling window %+v, was %+v; %d windows", *caller, before, len(e.world.byApp("term.desktop")))
+	}
+	for _, l := range e.world.log {
+		if strings.HasSuffix(l, " "+caller.id) {
+			t.Errorf("the calling window was touched: %s", l)
+		}
 	}
 }

@@ -95,6 +95,10 @@ type Open struct {
 	// one, an error): the result name and detail, shown as a warning
 	// (FR-308). Windows is ignored then and FR-310 is not checked.
 	Problem string
+	// Caller is the id of the window in which the restore was asked for
+	// (CallerWindow), "" if unknown. It does not count as open
+	// (specs/profiles FR-609).
+	Caller string
 }
 
 // BuildPlan makes the plan and the pre-check warnings from a loaded
@@ -104,7 +108,8 @@ type Open struct {
 //
 //   - entries in stable_sequence order (FR-305);
 //   - a window whose AppID has an open NORMAL window is already_open (FR-310,
-//     unless open.Problem is set); else one without a start method is skip;
+//     unless open.Problem is set; open.Caller does not count); else one
+//     without a start method is skip;
 //   - a window on a monitor that is not connected now (same connector,
 //     vendor, product and serial) goes to the primary monitor; never to a
 //     monitor that is not there (FR-303);
@@ -121,7 +126,8 @@ type Open struct {
 //   - a launched window whose .desktop an earlier launched window of the plan
 //     already uses gets the .desktop's new-window action when it has one
 //     (resolve.Launch.ForNewWindow, FR-302, FR-311), unless it has
-//     documents (open-documents FR-502);
+//     documents (open-documents FR-502); the application of open.Caller
+//     counts as launched, because it already runs (profiles FR-609).
 //
 // Warnings come in a fixed order: recording, extension, monitors, then per
 // window in plan order.
@@ -135,17 +141,17 @@ func BuildPlan(rec record.Loaded, resolved []resolve.Launch, current []record.Mo
 	}
 
 	openIDs := map[string]bool{}
+	started := map[string]bool{} // desktop ids launched by earlier entries
 	if open.Problem != "" {
 		warns = append(warns, "Extension unavailable ("+open.Problem+"): already open applications could not be checked, windows may not be placed")
 	} else {
 		for _, w := range open.Windows {
-			if w.WindowType != extproto.WindowTypeNormal {
-				continue
-			}
-			if _, ok := w.TransientFor(); ok {
-				continue
-			}
-			if id, ok := w.AppID(); ok && !strings.HasPrefix(id, "window:") {
+			id, ok := w.AppID()
+			switch {
+			case !ok || strings.HasPrefix(id, "window:") || !countsAsOpen(w):
+			case open.Caller != "" && w.ID == open.Caller:
+				started[id] = true
+			default:
 				openIDs[id] = true
 			}
 		}
@@ -160,7 +166,6 @@ func BuildPlan(rec record.Loaded, resolved []resolve.Launch, current []record.Mo
 	})
 
 	mp := newMonitorPlan(rec.Monitors, current)
-	started := map[string]bool{} // desktop ids launched by earlier entries
 	p := Plan{Entries: make([]Entry, 0, len(idx)), Digest: rec.Digest}
 	var winWarns []string
 	for _, i := range idx {

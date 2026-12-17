@@ -69,7 +69,7 @@ func daemonPlan() restore.Plan {
 // The daemon's own records (restore.Plan.Records) read back after the bus.
 func TestRestorePlanRoundTrip(t *testing.T) {
 	f := &recordingCaller{body: wire(t, "p1", daemonPlan().Records(), []string{"w1"})}
-	id, plan, warns, r := RestorePlan(context.Background(), f)
+	id, plan, warns, r := RestorePlan(context.Background(), f, "default")
 	if r.Name() != "" {
 		t.Fatalf("RestorePlan: %s %s", r.Name(), r.Message())
 	}
@@ -81,7 +81,7 @@ func TestRestorePlanRoundTrip(t *testing.T) {
 	if id != "p1" || !reflect.DeepEqual(plan, want) || !reflect.DeepEqual(warns, []string{"w1"}) {
 		t.Errorf("got %q %+v %q", id, plan, warns)
 	}
-	if f.method != "io.github.bakiatmaca.Preppy1.RestorePlan" || len(f.args) != 0 {
+	if f.method != "io.github.bakiatmaca.Preppy1.RestorePlanProfile" || !reflect.DeepEqual(f.args, []any{"default"}) {
 		t.Errorf("call %s %v", f.method, f.args)
 	}
 }
@@ -106,23 +106,23 @@ func TestRestoreRunRoundTrip(t *testing.T) {
 func TestRestorePlanStrictRecords(t *testing.T) {
 	recs := daemonPlan().Records()
 	recs[0]["future_key"] = dbus.MakeVariant(true)
-	if _, _, _, r := RestorePlan(context.Background(), &recordingCaller{body: wire(t, "p", recs, []string{})}); r.Name() != "" {
+	if _, _, _, r := RestorePlan(context.Background(), &recordingCaller{body: wire(t, "p", recs, []string{})}, "default"); r.Name() != "" {
 		t.Errorf("unknown key: %s %s", r.Name(), r.Message())
 	}
 	for _, c := range []struct{ key, want string }{{"monitor", "no monitor"}, {"rect", "no rect"}} {
 		recs := daemonPlan().Records()
 		delete(recs[1], c.key)
-		_, _, _, r := RestorePlan(context.Background(), &recordingCaller{body: wire(t, "p", recs, []string{})})
+		_, _, _, r := RestorePlan(context.Background(), &recordingCaller{body: wire(t, "p", recs, []string{})}, "default")
 		if r.Name() != "DaemonFailed" || !strings.Contains(r.Message(), "record 2: "+c.want) {
 			t.Errorf("missing %s: %s %q", c.key, r.Name(), r.Message())
 		}
 	}
 	recs = daemonPlan().Records()
 	recs[0]["workspace"] = dbus.MakeVariant(uint32(1))
-	if _, _, _, r := RestorePlan(context.Background(), &recordingCaller{body: wire(t, "p", recs, []string{})}); r.Name() != "DaemonFailed" || !strings.Contains(r.Message(), "workspace type u") {
+	if _, _, _, r := RestorePlan(context.Background(), &recordingCaller{body: wire(t, "p", recs, []string{})}, "default"); r.Name() != "DaemonFailed" || !strings.Contains(r.Message(), "workspace type u") {
 		t.Errorf("wrong type: %s %q", r.Name(), r.Message())
 	}
-	if _, _, _, r := RestorePlan(context.Background(), &recordingCaller{body: []any{"x"}}); r.Name() != "DaemonFailed" {
+	if _, _, _, r := RestorePlan(context.Background(), &recordingCaller{body: []any{"x"}}, "default"); r.Name() != "DaemonFailed" {
 		t.Errorf("malformed reply: %s", r.Name())
 	}
 }
@@ -134,7 +134,7 @@ func TestRestoreDaemonResults(t *testing.T) {
 		code   int
 	}{{"RecordingMissing", 17}, {"RecordingInvalid", 18}, {"PlanStale", 19}, {"RestoreActive", 20}, {"ShellRestarted", 5}, {"ShellNotRunning", 6}}
 	for _, c := range cases {
-		_, _, _, r := RestorePlan(context.Background(), &recordingCaller{err: daemonErr(c.result, "d")})
+		_, _, _, r := RestorePlan(context.Background(), &recordingCaller{err: daemonErr(c.result, "d")}, "default")
 		if r.Name() != c.result || r.ExitCode() != c.code {
 			t.Errorf("RestorePlan %s: %s/%d", c.result, r.Name(), r.ExitCode())
 		}
@@ -145,9 +145,9 @@ func TestRestoreDaemonResults(t *testing.T) {
 	}
 }
 
-func TestRequireRestore(t *testing.T) {
-	for minor, want := range map[uint32]string{0: "DaemonIncompatible", 1: "DaemonIncompatible", 2: "DaemonIncompatible", 3: "", 4: ""} {
-		if r := RequireRestore(minor); r.Name() != want || (want != "" && r.ExitCode() != 7) {
+func TestRequireProfiles(t *testing.T) {
+	for minor, want := range map[uint32]string{0: "DaemonIncompatible", 1: "DaemonIncompatible", 2: "DaemonIncompatible", 3: "DaemonIncompatible", 4: "", 5: ""} {
+		if r := RequireProfiles(minor); r.Name() != want || (want != "" && r.ExitCode() != 7) {
 			t.Errorf("minor %d: %s/%d", minor, r.Name(), r.ExitCode())
 		}
 	}

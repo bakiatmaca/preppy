@@ -4,7 +4,8 @@
 // io.github.bakiatmaca.Preppy1, for the CLI (docs/protocol.md §3, FR-110).
 // v1.0 is the version handshake (Version); v1.1 adds RecordStart and
 // RecordStop (specs/record); v1.2 adds RestorePlan and RestoreRun
-// (specs/restore).
+// (specs/restore); v1.4 adds RecordStopProfile and RestorePlanProfile
+// (specs/profiles).
 package service
 
 import (
@@ -16,6 +17,7 @@ import (
 
 	"github.com/bakiatmaca/preppy/preppy/internal/daemon"
 	"github.com/bakiatmaca/preppy/preppy/internal/extproto"
+	"github.com/bakiatmaca/preppy/preppy/internal/record"
 	"github.com/bakiatmaca/preppy/preppy/internal/restore"
 )
 
@@ -27,9 +29,8 @@ const (
 )
 
 // Minor is the minor version of io.github.bakiatmaca.Preppy1 (Version, u):
-// 3 in v1.3 (docs/protocol.md §4; plan record key documents,
-// specs/open-documents).
-const Minor uint32 = 3
+// 4 in v1.4 (docs/protocol.md §4; the profile methods, specs/profiles).
+const Minor uint32 = 4
 
 // ErrorPrefix starts the D-Bus error names of the results of
 // docs/protocol.md §5.2.
@@ -38,12 +39,12 @@ const ErrorPrefix = Interface + ".Error."
 // Recorder is what the methods need from daemon.Recorder.
 type Recorder interface {
 	Start() extproto.Result
-	Stop() (daemon.StopResult, extproto.Result)
+	Stop(profile string) (daemon.StopResult, extproto.Result)
 }
 
 // Restorer is what the methods need from daemon.Restorer.
 type Restorer interface {
-	Plan() (string, restore.Plan, []string, extproto.Result)
+	Plan(profile string, caller uint32) (string, restore.Plan, []string, extproto.Result)
 	Run(id string) ([]restore.Result, []string, extproto.Result)
 }
 
@@ -66,14 +67,23 @@ func (m methods) denied(sender dbus.Sender) *dbus.Error {
 	return m.caller.check(sender)
 }
 
-// RestorePlan reads the recording and makes the plan; it starts nothing
-// (specs/restore FR-301…FR-304, FR-310; docs/protocol.md §3.2). The arrays
-// are never nil.
+// RestorePlan is RestorePlanProfile for the default profile.
 func (m methods) RestorePlan(sender dbus.Sender) (planID string, plan []map[string]dbus.Variant, warnings []string, err *dbus.Error) {
-	if e := m.denied(sender); e != nil {
-		return "", []map[string]dbus.Variant{}, []string{}, e
+	return m.RestorePlanProfile(sender, record.DefaultProfile)
+}
+
+// RestorePlanProfile reads the recording of profile and makes the plan; it
+// starts nothing (specs/restore FR-301…FR-304, FR-310; specs/profiles FR-604;
+// docs/protocol.md §3.2). The arrays are never nil.
+func (m methods) RestorePlanProfile(sender dbus.Sender, profile string) (planID string, plan []map[string]dbus.Variant, warnings []string, err *dbus.Error) {
+	var pid uint32
+	if m.caller != nil {
+		var e *dbus.Error
+		if pid, e = m.caller.allow(sender); e != nil {
+			return "", []map[string]dbus.Variant{}, []string{}, e
+		}
 	}
-	id, p, warns, r := m.res.Plan()
+	id, p, warns, r := m.res.Plan(profile, pid)
 	if e := asError(r); e != nil {
 		return "", []map[string]dbus.Variant{}, []string{}, e
 	}
@@ -115,13 +125,19 @@ func (m methods) RecordStart(sender dbus.Sender) *dbus.Error {
 	return asError(m.rec.Start())
 }
 
-// RecordStop is Stop (FR-203…FR-206, FR-213b, FR-214a). warnings is never
-// nil, so the reply always has its as argument.
+// RecordStop is RecordStopProfile for the default profile.
 func (m methods) RecordStop(sender dbus.Sender) (path string, windows uint32, warnings []string, err *dbus.Error) {
+	return m.RecordStopProfile(sender, record.DefaultProfile)
+}
+
+// RecordStopProfile is Stop (FR-203…FR-206, FR-213b, FR-214a) into profile
+// (specs/profiles FR-603). warnings is never nil, so the reply always has its
+// as argument.
+func (m methods) RecordStopProfile(sender dbus.Sender, profile string) (path string, windows uint32, warnings []string, err *dbus.Error) {
 	if e := m.denied(sender); e != nil {
 		return "", 0, []string{}, e
 	}
-	res, r := m.rec.Stop()
+	res, r := m.rec.Stop(profile)
 	if e := asError(r); e != nil {
 		return "", 0, []string{}, e
 	}
@@ -149,7 +165,19 @@ var methodsIntrospection = []introspect.Method{
 		{Name: "windows", Type: "u", Direction: "out"},
 		{Name: "warnings", Type: "as", Direction: "out"},
 	}},
+	{Name: "RecordStopProfile", Args: []introspect.Arg{
+		{Name: "profile", Type: "s", Direction: "in"},
+		{Name: "path", Type: "s", Direction: "out"},
+		{Name: "windows", Type: "u", Direction: "out"},
+		{Name: "warnings", Type: "as", Direction: "out"},
+	}},
 	{Name: "RestorePlan", Args: []introspect.Arg{
+		{Name: "plan_id", Type: "s", Direction: "out"},
+		{Name: "plan", Type: "aa{sv}", Direction: "out"},
+		{Name: "warnings", Type: "as", Direction: "out"},
+	}},
+	{Name: "RestorePlanProfile", Args: []introspect.Arg{
+		{Name: "profile", Type: "s", Direction: "in"},
 		{Name: "plan_id", Type: "s", Direction: "out"},
 		{Name: "plan", Type: "aa{sv}", Direction: "out"},
 		{Name: "warnings", Type: "as", Direction: "out"},

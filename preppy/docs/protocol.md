@@ -1,6 +1,6 @@
 # preppy D-Bus protocol
 
-> Version: extension interface **1.1**, CLI interface **1.3**. Status: extension 1.0, CLI 1.0 and CLI 1.1 (recording, `specs/record`), extension 1.1 (`PlaceWindow`) and CLI 1.2 (`RestorePlan`, `RestoreRun`; `specs/restore`), CLI 1.3 (`documents` in the plan record; `specs/open-documents`) are implemented.
+> Version: extension interface **1.1**, CLI interface **1.4**. Status: extension 1.0, CLI 1.0 and CLI 1.1 (recording, `specs/record`), extension 1.1 (`PlaceWindow`) and CLI 1.2 (`RestorePlan`, `RestoreRun`; `specs/restore`), CLI 1.3 (`documents` in the plan record; `specs/open-documents`), CLI 1.4 (`RecordStopProfile`, `RestorePlanProfile`; `specs/profiles`) are implemented.
 > CLI result names (`io.github.bakiatmaca.Preppy1.Error.…`), exit codes and the gist of the messages were finalized with `specs/record` (FR-215). The full text of the messages is kept only in the `internal/extproto` table.
 > Binding requirements: `specs/protocol/requirements.md` (FR-101…FR-113, L-1, L-2).
 > This document is the contract. The user is asked before it is changed (AGENTS.md), because it affects the extension repository.
@@ -265,6 +265,8 @@ Rules:
     bump. v1.0: version handshake only. v1.1 (Version 1): recording
     (specs/record). v1.2 (Version 2): restore (specs/restore).
     v1.3 (Version 3): plan record key "documents" (specs/open-documents).
+    v1.4 (Version 4): profiles (specs/profiles); the methods without a
+    profile argument mean the profile "default".
   -->
   <interface name="io.github.bakiatmaca.Preppy1">
     <property name="Version" type="u" access="read"/>
@@ -277,10 +279,26 @@ Rules:
       <arg name="windows" type="u" direction="out"/>
       <arg name="warnings" type="as" direction="out"/>
     </method>
+    <!-- Stop into a profile (specs/profiles FR-603, v1.4). profile: its name
+         (FR-601); the reply is the one of RecordStop -->
+    <method name="RecordStopProfile">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="path" type="s" direction="out"/>
+      <arg name="windows" type="u" direction="out"/>
+      <arg name="warnings" type="as" direction="out"/>
+    </method>
     <!-- Plan (specs/restore FR-301…FR-304, FR-310). Starts nothing.
          plan_id: pass to RestoreRun; plan: one a{sv} per recorded window,
          in launch order (section 3.2); warnings: pre-check report (FR-303, FR-308) -->
     <method name="RestorePlan">
+      <arg name="plan_id" type="s" direction="out"/>
+      <arg name="plan" type="aa{sv}" direction="out"/>
+      <arg name="warnings" type="as" direction="out"/>
+    </method>
+    <!-- Plan of a profile (specs/profiles FR-604, v1.4). profile: its name
+         (FR-601); the reply is the one of RestorePlan -->
+    <method name="RestorePlanProfile">
+      <arg name="profile" type="s" direction="in"/>
       <arg name="plan_id" type="s" direction="out"/>
       <arg name="plan" type="aa{sv}" direction="out"/>
       <arg name="warnings" type="as" direction="out"/>
@@ -298,13 +316,16 @@ Rules:
 
 `RecordStart` and `RecordStop` manage a single open recording in the daemon's memory (`specs/record` FR-202, FR-214). On error the D-Bus error `io.github.bakiatmaca.Preppy1.Error.<Result>` is returned (§5.2); the error message carries the `%s` detail of the CLI message.
 
-### 3.2 Restore: `RestorePlan`, `RestoreRun` (CLI 1.2; `specs/restore`; `documents` CLI 1.3, `specs/open-documents`)
+`RecordStopProfile` and `RestorePlanProfile` (CLI 1.4) take a profile name (`specs/profiles` FR-601); the daemon checks it itself and refuses an invalid one with `ProfileInvalid`. `RecordStop` and `RestorePlan` are the same calls for the profile `default` (`recording.json`). Below, what is said about them holds for both forms.
+
+### 3.2 Restore: `RestorePlan`, `RestoreRun` (CLI 1.2; `specs/restore`; `documents` CLI 1.3, `specs/open-documents`; `RestorePlanProfile` CLI 1.4, `specs/profiles`)
 
 Flow:
 
 ```
 pprestore                     preppyd                               extension
-   │  RestorePlan()  ───────▶  read recording.json, Layer 0, pre-check,
+   │  RestorePlanProfile(profile)
+   │                 ───────▶  read the profile's file, Layer 0, pre-check,
    │                           GetWindows (FR-310 already open)  ───▶  GetWindows
    │  ◀─── plan_id, plan, warnings
    │  show the plan, "Continue? [y/N]"   (--dry-run: exit here; --yes: do not ask)
@@ -314,18 +335,20 @@ pprestore                     preppyd                               extension
 ```
 
 - Confirmation is asked in the CLI (in the terminal); the daemon starts nothing without seeing a confirmation (Principle 6): `RestoreRun` runs only with a `plan_id` that `RestorePlan` gave earlier. If the user cancels, the CLI does not call `RestoreRun`.
-- The plan shown is the plan that runs: the daemon keeps only the last plan in memory; a plan is valid for **10 minutes**. If `plan_id` is unknown, expired, or the content digest of `recording.json` differs from the one at plan time → `PlanStale`, nothing is started.
+- The plan shown is the plan that runs: the daemon keeps only the last plan in memory; a plan is valid for **10 minutes**. If `plan_id` is unknown, expired, or the content digest of the planned profile's file differs from the one at plan time → `PlanStale`, nothing is started.
 - The interface stays without signals: `RestoreRun` returns a single reply when the work is done. The daemon bounds the duration itself (per window at most 20 s waiting + 5 s placement + 1 s check). CLI call timeout: number of `launch` records in the plan × 30 s + 30 s.
 - One restore at a time: `RestorePlan` or `RestoreRun` arriving while one runs → `RestoreActive`.
 - Only the connection that called `RestorePlan` can run that plan: `RestoreRun` with the `plan_id` from another connection → `PlanStale`, nothing is started (security audit V-01). The CLI makes both calls on one connection.
 
 ### 3.3 Who may call `io.github.bakiatmaca.Preppy1` (security audit V-01, P-03)
 
-`RecordStart`, `RecordStop`, `RestorePlan` and `RestoreRun` check the caller first:
+`RecordStart`, `RecordStop`, `RecordStopProfile`, `RestorePlan`, `RestorePlanProfile` and `RestoreRun` check the caller first:
 1. `GetConnectionUnixUser(sender)` must be preppyd's own uid.
 2. `GetConnectionUnixProcessID(sender)` → `pid`; `/proc/<pid>/root/.flatpak-info` must **not** exist (a Flatpak app and the `xdg-dbus-proxy` carrying its traffic have it; the same check as `xdg-desktop-portal`). If it cannot be checked (e.g. permission denied), the caller is refused too.
 
 A refused caller gets `org.freedesktop.DBus.Error.AccessDenied` with the body "caller is not allowed"; nothing is read, started or written, and no session data is returned. Reading `Version` stays open (the CLI handshake, §4). Like §2.2 this is not a boundary against unsandboxed code of the same user; it keeps sandboxed apps that were given session-bus access from restoring or reading the session without the user's confirmation.
+
+For the plan the daemon also reads the parent chain (pid, parent pid) of the caller's `pid` from `/proc`, only to find the terminal window in which the restore was asked for; that window does not count as already open (`specs/profiles` FR-609). Nothing of the chain is written or returned.
 
 The CLI prints every string it gets from the daemon (paths, commands, documents, reasons, warnings, error bodies) with control characters, bidi formatting characters and invalid UTF-8 escaped as `\xNN` / `\uNNNN` (security audit V-03).
 
@@ -356,7 +379,7 @@ Record rules are as in §2.3: all keys are mandatory, types are fixed, the "abse
 
 ## 4. Versioning rules (FR-103, FR-108, FR-110)
 
-- The **major version** is in the interface name (`…Preppy1`). The **minor version** is in the `Version` property. Extension interface v1.0 has `Version` = `0`, v1.1 has `1` (`PlaceWindow` added). CLI interface v1.0 has `0`, v1.1 has `1` (`RecordStart`, `RecordStop` added), v1.2 has `2` (`RestorePlan`, `RestoreRun` added), v1.3 has `3` (`documents` added to the plan record).
+- The **major version** is in the interface name (`…Preppy1`). The **minor version** is in the `Version` property. Extension interface v1.0 has `Version` = `0`, v1.1 has `1` (`PlaceWindow` added). CLI interface v1.0 has `0`, v1.1 has `1` (`RecordStart`, `RecordStop` added), v1.2 has `2` (`RestorePlan`, `RestoreRun` added), v1.3 has `3` (`documents` added to the plan record), v1.4 has `4` (`RecordStopProfile`, `RestorePlanProfile` added).
 - A **compatible change** bumps `Version` by one:
   - adding a new method or property;
   - adding a new key to the window record. An old daemon ignores keys it does not know.
@@ -374,7 +397,7 @@ Record rules are as in §2.3: all keys are mandatory, types are fixed, the "abse
   `MinExtensionMinor` stays `0` for recording. Restore needs `Version ≥ 1` for placement; if it is lower, it still opens the applications and says "not placed" in the report (restore FR-308), without producing an error result.
 
   When incompatible, the daemon produces the `ExtensionIncompatible` result and the CLI shows the "log out and log back in" message. A missing `Preppy1` is also seen when the extension is not installed or is disabled; these cases are told apart with `GetExtensionInfo` (§5.3).
-- **CLI side:** if the CLI cannot find the daemon's `io.github.bakiatmaca.Preppy1` interface (major version mismatch), it exits with exit code `7` and a version message (FR-110). If the daemon's `Version` is lower than the minor version the CLI needs (e.g. `preppy save` against a 1.0 daemon, `preppy restore` against a 1.1 daemon), the exit code is also `7`; the message is "Daemon and CLI versions are incompatible".
+- **CLI side:** if the CLI cannot find the daemon's `io.github.bakiatmaca.Preppy1` interface (major version mismatch), it exits with exit code `7` and a version message (FR-110). If the daemon's `Version` is lower than the minor version the CLI needs (e.g. `preppy save` against a 1.0 daemon, `preppy save stop` or `preppy restore` against a 1.3 daemon: they need 1.4, also for the default profile), the exit code is also `7`; the message is "Daemon and CLI versions are incompatible".
 
 ## 5. Error names and result codes (FR-102, FR-109, FR-110)
 
@@ -415,10 +438,11 @@ The daemon maps each case to the result name below. The CLI gives the exit code 
 | record FR-203, FR-214 | `RecordStop` with no open recording | `NoRecording` | `14` | "No open recording; run `ppsave start` first" |
 | record FR-214a | No new NORMAL window at Stop | `NothingRecorded` | `15` | "No new windows; the previous recording was kept" |
 | record FR-213b | The recording file could not be written | `RecordWriteFailed` | `16` | "Could not write the recording:" + error; "the previous recording was kept" |
-| restore FR-301 | No `recording.json` | `RecordingMissing` | `17` | "No recording; run `ppsave start`, then `ppsave stop`" |
+| restore FR-301 | No recording file of the profile | `RecordingMissing` | `17` | "No recording; run `ppsave start`, then `ppsave stop`"; for a named profile also its name |
 | restore FR-301 | Malformed JSON or unsupported `schema_version` | `RecordingInvalid` | `18` | "Could not read the recording:" + detail |
 | restore FR-304 | `RestoreRun`: `plan_id` unknown, expired, or the recording file changed (§3.2) | `PlanStale` | `19` | "Plan is out of date; run `pprestore` again" |
 | restore | Another restore is running | `RestoreActive` | `20` | "A restore is already running" |
+| profiles FR-601 | Invalid profile name (also found by the CLI itself) | `ProfileInvalid` | `21` | "Invalid profile name:" + name, rule and, if there is one, a valid suggestion |
 | restore FR-304 | (CLI) the user did not confirm | — | `0` | "Cancelled" |
 
 Notes:
@@ -517,6 +541,7 @@ Access over SSH works; the unknown uuid (not installed) and `INACTIVE` (disabled
 | record FR-201…FR-216 (CLI 1.1: `RecordStart`, `RecordStop`, results 13–16) | §3.1, §4, §5.2 | Verified on the bus (T-209, T-211) |
 | restore FR-301…FR-311 (CLI 1.2: `RestorePlan`, `RestoreRun`, results 17–20) | §3.1, §3.2, §4, §5.2 | Implemented; verified on the bus (restore T-310) and in the nested shell (restore T-312) |
 | open-documents FR-502, FR-504 (CLI 1.3: `documents` in the plan record) | §3.2, §4 | Implemented; verified on the bus (open-documents T-507) and in the nested shell (open-documents T-508) |
+| profiles FR-601…FR-609 (CLI 1.4: `RecordStopProfile`, `RestorePlanProfile`, result 21) | §3.1, §3.2, §3.3, §4, §5.2 | Implemented; verified on the bus (profiles T-608) and in a real session (profiles T-609) |
 | restore FR-306, FR-308 (extension 1.1: `PlaceWindow`) | §2.1, §2.6, §4, §5.1 | Implemented (restore T-302); verified in the nested shell (restore T-312), maximize and fullscreen in a real session (restore T-313) |
 | FR-111 godbus/dbus/v5 | §1 | Implementation phase |
 | FR-112 An "absent" value for every field; mandatory keys | §2.3 ("Absent" value column, "cannot be absent" statement, mandatory keys per version) | That getters can return null was seen in the source (Spike 05 RESULT → Sources 6) |

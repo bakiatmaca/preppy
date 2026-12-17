@@ -109,7 +109,7 @@ func TestRecorderStartFails(t *testing.T) {
 	e.shell.versionErr = callErr(errUnknownMethod, "no Preppy1")
 	e.shell.info = map[string]dbus.Variant{}
 	expectName(t, "Start", e.recorder.Start(), "ExtensionMissing")
-	_, r := e.recorder.Stop()
+	_, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "NoRecording")
 }
 
@@ -124,7 +124,7 @@ func TestRecorderStartTwice(t *testing.T) {
 	if c := e.shell.take(); len(c) != 0 {
 		t.Errorf("second Start called the shell: %q", c)
 	}
-	res, r := e.recorder.Stop()
+	res, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "")
 	if res.Windows != 1 {
 		t.Errorf("windows = %d, want 1 (begin set of the first Start)", res.Windows)
@@ -134,7 +134,7 @@ func TestRecorderStartTwice(t *testing.T) {
 // AC-203: Stop without Start writes nothing.
 func TestRecorderStopWithoutStart(t *testing.T) {
 	e := newRecEnv(t)
-	_, r := e.recorder.Stop()
+	_, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "NoRecording")
 	if e.writes != 0 || e.shell.take() != nil {
 		t.Error("Stop without Start wrote or called the shell")
@@ -148,7 +148,7 @@ func TestRecorderStop(t *testing.T) {
 	e.recorder.Start()
 	e.shell.take()
 	e.openWindow("3312616037", 3)
-	res, r := e.recorder.Stop()
+	res, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "")
 	if c := e.shell.take(); strings.Join(c, ",") != "Version,GetWindows" {
 		t.Errorf("End calls = %q, want Version,GetWindows", c)
@@ -206,12 +206,12 @@ func TestRecorderShellRestarted(t *testing.T) {
 	e.recorder.Start()
 	e.openWindow("3312616037", 3)
 	e.shell.shell = extproto.ShellID{PID: 1, StartTime: 2}
-	_, r := e.recorder.Stop()
+	_, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "ShellRestarted")
 	if e.writes != 0 {
 		t.Error("file written")
 	}
-	_, r = e.recorder.Stop()
+	_, r = e.recorder.Stop("default")
 	expectName(t, "second Stop", r, "NoRecording")
 }
 
@@ -221,12 +221,12 @@ func TestRecorderNothingRecorded(t *testing.T) {
 	os.MkdirAll(filepath.Dir(e.file()), 0o700)
 	os.WriteFile(e.file(), []byte("previous\n"), 0o600)
 	e.recorder.Start()
-	_, r := e.recorder.Stop()
+	_, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "NothingRecorded")
 	if b, _ := os.ReadFile(e.file()); string(b) != "previous\n" || e.writes != 0 {
 		t.Errorf("previous file changed: %q (writes %d)", b, e.writes)
 	}
-	_, r = e.recorder.Stop()
+	_, r = e.recorder.Stop("default")
 	expectName(t, "second Stop", r, "NoRecording")
 }
 
@@ -236,12 +236,12 @@ func TestRecorderWriteFails(t *testing.T) {
 	e.writeErr = &os.PathError{Op: "open", Path: "/x", Err: syscall.EROFS}
 	e.recorder.Start()
 	e.openWindow("3312616037", 3)
-	_, r := e.recorder.Stop()
+	_, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "RecordWriteFailed")
 	if !strings.Contains(r.Message(), "read-only file system") {
 		t.Errorf("message %q does not name the OS error", r.Message())
 	}
-	_, r = e.recorder.Stop()
+	_, r = e.recorder.Stop("default")
 	expectName(t, "second Stop", r, "NoRecording")
 }
 
@@ -251,7 +251,7 @@ func TestRecorderMonitorWarning(t *testing.T) {
 	e.monWarn = "Could not read monitor information: test"
 	e.recorder.Start()
 	e.openWindow("3312616037", 3)
-	res, r := e.recorder.Stop()
+	res, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "")
 	if len(res.Warnings) != 1 || res.Warnings[0] != e.monWarn {
 		t.Errorf("warnings = %q", res.Warnings)
@@ -269,13 +269,13 @@ func TestRecorderEndBusyKeepsOpen(t *testing.T) {
 	e.openWindow("3312616037", 3)
 	e.shell.versionErr = callErr(errUnknownMethod, "no Preppy1")
 	e.shell.info = state(8)
-	_, r := e.recorder.Stop()
+	_, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "ExtensionBusy")
 	if !e.recorder.Open() {
 		t.Fatal("recording closed after a temporary failure")
 	}
 	e.shell.versionErr, e.shell.info = nil, nil
-	res, r := e.recorder.Stop()
+	res, r := e.recorder.Stop("default")
 	expectName(t, "retry", r, "")
 	if res.Windows != 1 {
 		t.Errorf("windows = %d", res.Windows)
@@ -291,7 +291,7 @@ func TestRecorderNautilus(t *testing.T) {
 	w["app_id"] = dbus.MakeVariant("org.gnome.Nautilus.desktop")
 	w["gtk_application_id"] = dbus.MakeVariant("org.gnome.Nautilus")
 	e.shell.recs = append(e.shell.recs, w)
-	_, r := e.recorder.Stop()
+	_, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "")
 	if e.locCalls != 1 {
 		t.Errorf("locations read %d times", e.locCalls)
@@ -306,7 +306,7 @@ func TestRecorderRestart(t *testing.T) {
 	e := newRecEnv(t)
 	e.recorder.Start()
 	e2 := newRecEnv(t)
-	_, r := e2.recorder.Stop()
+	_, r := e2.recorder.Stop("default")
 	expectName(t, "Stop on new daemon", r, "NoRecording")
 }
 
@@ -316,7 +316,7 @@ func TestRecorderNoPath(t *testing.T) {
 	e.cfg = ""
 	e.recorder.Start()
 	e.openWindow("3312616037", 3)
-	_, r := e.recorder.Stop()
+	_, r := e.recorder.Stop("default")
 	expectName(t, "Stop", r, "RecordWriteFailed")
 	if e.writes != 0 {
 		t.Error("written without a path")
@@ -340,7 +340,7 @@ func TestRecorderStopRemovesLegacy(t *testing.T) {
 	os.WriteFile(legacy, []byte("{}"), 0o600)
 	e.recorder.Start()
 	e.openWindow("3312616037", 3)
-	if _, r := e.recorder.Stop(); r.Name() != "" {
+	if _, r := e.recorder.Stop("default"); r.Name() != "" {
 		t.Fatalf("Stop: %s", r.Name())
 	}
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
@@ -348,5 +348,44 @@ func TestRecorderStopRemovesLegacy(t *testing.T) {
 	}
 	if _, err := os.Stat(e.file()); err != nil {
 		t.Errorf("new file: %v", err)
+	}
+}
+
+// specs/profiles AC-601, AC-603, AC-603d: an invalid name changes nothing; a
+// named profile gets its own file, and the default profile and an old default
+// recording stay.
+func TestRecorderStopProfile(t *testing.T) {
+	e := newRecEnv(t)
+	legacyDir := t.TempDir()
+	getenv := e.recorder.deps.Getenv
+	e.recorder.deps.Getenv = func(k string) string {
+		if k == "XDG_CONFIG_HOME" {
+			return legacyDir
+		}
+		return getenv(k)
+	}
+	legacy := filepath.Join(legacyDir, "preppy", "recording.json")
+	for _, p := range []string{legacy, e.file()} {
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		os.WriteFile(p, []byte("old"), 0o600)
+	}
+	e.recorder.Start()
+	e.openWindow("3312616037", 3)
+	for _, name := range []string{"Coding Work", "../x", ""} {
+		_, r := e.recorder.Stop(name)
+		expectName(t, "Stop "+name, r, "ProfileInvalid")
+	}
+	if !e.recorder.Open() || e.writes != 0 {
+		t.Fatalf("after invalid names: open %v, %d writes", e.recorder.Open(), e.writes)
+	}
+	res, r := e.recorder.Stop("coding-work")
+	expectName(t, "Stop", r, "")
+	if want := filepath.Join(e.cfg, "preppy", "profiles", "coding-work.json"); res.Path != want {
+		t.Errorf("path %q, want %q", res.Path, want)
+	}
+	for _, p := range []string{legacy, e.file()} {
+		if b, err := os.ReadFile(p); err != nil || string(b) != "old" {
+			t.Errorf("%s changed: %q %v", p, b, err)
+		}
 	}
 }

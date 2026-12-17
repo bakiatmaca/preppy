@@ -103,6 +103,10 @@ const (
 	kindRecordingInvalid
 	kindPlanStale
 	kindRestoreActive
+
+	// Profiles (specs/profiles, docs/protocol.md §5.2): produced by the daemon
+	// for RecordStopProfile / RestorePlanProfile, and by the CLI.
+	kindProfileInvalid
 )
 
 // results is the one table of result names, CLI exit codes and CLI messages
@@ -138,6 +142,8 @@ var results = map[kind]struct {
 	kindRecordingInvalid: {"RecordingInvalid", 18, "Could not read the recording: %s"},
 	kindPlanStale:        {"PlanStale", 19, "Plan is out of date (%s); run pprestore again"},
 	kindRestoreActive:    {"RestoreActive", 20, "A restore is already running"},
+
+	kindProfileInvalid: {"ProfileInvalid", 21, "Invalid profile name: %s"},
 }
 
 // Details of ShellRestarted: what the restart broke.
@@ -149,6 +155,10 @@ const (
 // RecordingMissing is the result of RestorePlan when the recording file does
 // not exist; detail is its path (specs/restore FR-301).
 func RecordingMissing(path string) Result { return Result{kindRecordingMissing, path} }
+
+// ProfileInvalid is the result for a profile name that is not allowed;
+// detail is record.ProfileNameError (specs/profiles FR-601).
+func ProfileInvalid(detail string) Result { return Result{kindProfileInvalid, detail} }
 
 // RecordingInvalid is the result of RestorePlan when the recording file cannot
 // be read: bad JSON, unsupported schema_version, I/O error (FR-301).

@@ -42,11 +42,11 @@ func TestRestoreOverBus(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	minor, r := Handshake(ctx, client)
-	if r.Name() != "" || RequireRestore(minor).Name() != "" {
+	if r.Name() != "" || RequireProfiles(minor).Name() != "" {
 		t.Fatalf("handshake: minor %d, %q", minor, r.Name())
 	}
 	c := bus.ConnCaller{Conn: client}
-	_, _, _, r = RestorePlan(ctx, c)
+	_, _, _, r = RestorePlan(ctx, c, "default")
 	if r.Name() != "RecordingMissing" || r.ExitCode() != 17 || !strings.Contains(r.Message(), cfg) {
 		t.Errorf("RestorePlan = %q/%d %q, want RecordingMissing/17 naming %s", r.Name(), r.ExitCode(), r.Message(), cfg)
 	} else {

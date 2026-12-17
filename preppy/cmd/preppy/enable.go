@@ -78,27 +78,34 @@ func (s shellAPI) Enable(ctx context.Context) (bool, error) {
 	return false, fmt.Errorf("EnableExtension: unexpected reply")
 }
 
-// ask prints q on out and reads one answer line from in. It reads byte by
-// byte so that pprestore's later "Continue?" question still gets the next
-// line of in.
+// ask prints q on out and reads one answer line from in.
 func ask(q string, in io.Reader, out io.Writer) bool {
 	fmt.Fprint(out, q)
-	var line []byte
+	line, eof := readLine(in)
+	if eof {
+		fmt.Fprintln(out) // end the question line
+	}
+	return confirmed(line)
+}
+
+// readLine reads one line from in, without its newline; eof is true if in
+// ended before one. It reads byte by byte so that the next question of the
+// same command still gets the next line of in.
+func readLine(in io.Reader) (line string, eof bool) {
+	var buf []byte
 	b := make([]byte, 1)
 	for {
 		n, err := in.Read(b)
 		if n == 1 {
 			if b[0] == '\n' {
-				break
+				return string(buf), false
 			}
-			line = append(line, b[0])
+			buf = append(buf, b[0])
 		}
 		if err != nil {
-			fmt.Fprintln(out) // EOF: end the question line
-			break
+			return string(buf), true
 		}
 	}
-	return confirmed(string(line))
 }
 
 // isTerminal reports whether f is a character device (a terminal).
