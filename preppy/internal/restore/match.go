@@ -54,6 +54,12 @@ func Match(before []string, now []extproto.Window, appID string) (w extproto.Win
 // wm_class must be wmClass and its process must run in container
 // (containerOf reads the container of a pid, procctx.Container). ok is false
 // if wmClass or container is empty or there is no such window yet.
+//
+// Both values are declared by the window's own side: the client sets its
+// wm_class, and whoever controls the container root writes .containerenv.
+// So a window can be taken for the launched one and be placed instead
+// (security audit V-09, accepted: it can only move a window; nothing is
+// run). The same holds for Match by AppID.
 func MatchToolbox(before []string, now []extproto.Window, wmClass, container string, containerOf func(pid uint32) string) (w extproto.Window, ok bool) {
 	if wmClass == "" || container == "" || containerOf == nil {
 		return extproto.Window{}, false

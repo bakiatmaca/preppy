@@ -8,9 +8,10 @@
 //	preppy save stop [<name>] [--yes]
 //	                     finish it and write the recording file of a profile
 //	                     (Stop, specs/profiles)
+//	preppy save cancel   discard the open recording (specs/record FR-220)
 //	preppy save forget [<name>]
 //	                     remove the recording file (security audit P-04)
-//	ppsave start|stop|forget
+//	ppsave start|stop|cancel|forget
 //	                     the same as preppy save ... (a link to preppy)
 //	preppy profiles      list the profiles (specs/profiles)
 //	preppy restore [<name>] [--dry-run] [--yes]
@@ -56,6 +57,7 @@ const usage = `usage:
                          finishes the recording and writes it to a profile
                          (shortcut: ppsave stop)
                          --yes:     overwrites an existing profile without asking
+  preppy save cancel     discards the recording without writing it (shortcut: ppsave cancel)
   preppy save forget [<name>]
                          removes the recording of a profile (shortcut: ppsave forget)
   preppy profiles        lists the profiles
@@ -143,6 +145,19 @@ func cli(argv []string, in io.Reader, out, errOut io.Writer, connect func() (ses
 				return fail(errOut, r)
 			}
 			fmt.Fprintln(out, "Recording started. Open your applications, then: ppsave stop")
+			return 0
+		})
+	case len(args) == 2 && args[0] == "save" && args[1] == "cancel":
+		return withSession(errOut, connect, func(ctx context.Context, s session, minor uint32) int {
+			if r := cliclient.RequireCancel(minor); r.Name() != "" {
+				return fail(errOut, r)
+			}
+			ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+			defer cancel()
+			if r := cliclient.RecordCancel(ctx, s.caller()); r.Name() != "" {
+				return fail(errOut, r)
+			}
+			fmt.Fprintln(out, "Recording discarded.")
 			return 0
 		})
 	case len(args) == 1 && args[0] == "profiles":

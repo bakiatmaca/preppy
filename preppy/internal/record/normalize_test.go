@@ -298,3 +298,17 @@ func TestNormalizePrivate(t *testing.T) {
 		t.Errorf("ordinary process: %+v", r.Windows[2].Process)
 	}
 }
+
+// specs/gui FR-813, AC-813: a window of the preppy GUI opened during the
+// recording (the Stop dialog) is not recorded, by either id.
+func TestNormalizeDropsGUI(t *testing.T) {
+	end := windows(t, []map[string]any{
+		{"id": "1", "stable_sequence": float64(1), "app_id": "io.github.bakiatmaca.Preppy.Gui.desktop"},
+		{"id": "2", "stable_sequence": float64(2), "app_id": "", "gtk_application_id": "io.github.bakiatmaca.Preppy.Gui"},
+		{"id": "3", "stable_sequence": float64(3), "app_id": "org.gnome.TextEditor.desktop"},
+	})
+	r := Normalize(nil, end, nil, nil)
+	if len(r.Windows) != 1 || r.Windows[0].StableSequence != 3 {
+		t.Fatalf("windows = %+v, want only seq 3", r.Windows)
+	}
+}

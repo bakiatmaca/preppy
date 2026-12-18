@@ -17,7 +17,7 @@ import (
 // RecorderDeps is the outside world of a Recorder. preppyd passes the real
 // ones (cmd/preppyd); tests pass fakes.
 type RecorderDeps struct {
-	// Proc is /proc (os.DirFS("/proc")); Dev is /dev (os.DirFS("/dev")).
+	// Proc is /proc (procctx.OS()); Dev is /dev (os.DirFS("/dev")).
 	Proc, Dev fs.FS
 	// Monitors reads the monitor topology (display.Monitors): nil and a
 	// warning when it cannot (FR-208).
@@ -80,6 +80,19 @@ func (r *Recorder) Start() extproto.Result {
 		return res
 	}
 	r.begin = &snap
+	return extproto.Result{}
+}
+
+// Cancel closes the open recording without reading windows and without
+// writing or removing any file (specs/record FR-220). NoRecording if none is
+// open.
+func (r *Recorder) Cancel() extproto.Result {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.begin == nil {
+		return extproto.NoRecording()
+	}
+	r.begin = nil
 	return extproto.Result{}
 }
 

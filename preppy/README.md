@@ -15,7 +15,7 @@ Requires GNOME Shell 51 on Wayland.
 ### Fedora package
 
 ```sh
-sudo dnf install ./preppy-0.3.0-2.fc45.x86_64.rpm
+sudo dnf install ./preppy-0.4.0-1.fc45.x86_64.rpm
 ```
 
 The package contains the daemon, the client and the extension. To build it,
@@ -98,6 +98,7 @@ rm -r ~/.local/share/gnome-shell/extensions/preppy@bakiatmaca.github.io
 ```sh
 ppsave start      # start recording, then open your applications
 ppsave stop       # write the recording
+ppsave cancel     # or: discard the recording without writing it
 pprestore         # after a reboot: show the plan, ask, reopen
 pprestore --dry-run
 ```

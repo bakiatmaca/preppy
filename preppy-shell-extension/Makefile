@@ -39,7 +39,7 @@ uninstall:
 # files (local notes, dumps, a copied recording.json) are never packed
 # (security audit P-05; stage a new file to include it). The development-only
 # files are left out. Release archives should be made from a clean tree.
-DIST_EXCLUDE := ^(tests|tools|logs|\.claude)/|^(\.gitignore|AGENTS\.md|SECURITY_AUDIT_[A-Z]+\.md)$$
+DIST_EXCLUDE := ^(tests|tools|logs|\.claude)/|^(\.gitignore|AGENTS\.md|SECURITY_[A-Za-z0-9_]+\.md)$$
 
 dist:
 	@test -z "$$(git status --porcelain -- .)" || \

@@ -83,7 +83,7 @@ uninstall:
 # (security audit P-05; stage a new file to include it). It adds vendor/ and
 # drops the development-only directories (FR-405). Release archives should be
 # made from a clean tree.
-DIST_EXCLUDE := ^(tools|logs|specs|\.claude)/|^(\.gitignore|AGENTS\.md|SECURITY_AUDIT_[A-Z]+\.md)$$
+DIST_EXCLUDE := ^(tools|logs|specs|\.claude)/|^(\.gitignore|AGENTS\.md|SECURITY_[A-Za-z0-9_]+\.md)$$
 
 dist:
 	@test -z "$$(git status --porcelain -- .)" || \

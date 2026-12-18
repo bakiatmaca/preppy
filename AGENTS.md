@@ -1,7 +1,8 @@
 # preppy (monorepo)
-Three projects in one repository; each has its own AGENTS.md with its commands and rules:
+Four projects in one repository; each has its own AGENTS.md with its commands and rules:
 - `preppy/AGENTS.md` — daemon and CLI (Go)
 - `preppy-shell-extension/AGENTS.md` — GNOME Shell extension (GJS)
+- `preppy-gui/AGENTS.md` — GTK4/libadwaita application (GJS)
 - `preppy-spikes/AGENTS.md` — exploratory experiments
 
 ## Rules

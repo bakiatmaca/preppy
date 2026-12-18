@@ -56,8 +56,9 @@ type RestorerDeps struct {
 	// ReadFile reads the recording file (record.ReadFile: regular files
 	// up to record.MaxFileSize only).
 	ReadFile func(string) ([]byte, error)
-	// Resolve is Layer 0 (resolve.Resolve with the session's Env).
-	Resolve func(recording.Window) resolve.Launch
+	// Resolve is Layer 0 for all windows of a recording, in order
+	// (resolve.ResolveAll with the session's Env).
+	Resolve func([]recording.Window) []resolve.Launch
 	// Monitors reads the monitors now (display.Monitors).
 	Monitors func(context.Context) ([]recording.Monitor, string)
 	// Launcher starts applications (launch.Starter).
@@ -245,10 +246,7 @@ func (r *Restorer) Plan(profile string, caller uint32) (string, restore.Plan, []
 		onlyPrimary = v
 	}
 
-	resolved := make([]resolve.Launch, len(rec.Windows))
-	for i, w := range rec.Windows {
-		resolved[i] = r.deps.Resolve(w)
-	}
+	resolved := r.deps.Resolve(rec.Windows)
 	plan, pw := restore.BuildPlan(rec, resolved, monitors, open, onlyPrimary)
 	warns = append(warns, pw...)
 

@@ -5,11 +5,13 @@
 // v1.0 is the version handshake (Version); v1.1 adds RecordStart and
 // RecordStop (specs/record); v1.2 adds RestorePlan and RestoreRun
 // (specs/restore); v1.4 adds RecordStopProfile and RestorePlanProfile
-// (specs/profiles).
+// (specs/profiles); v1.5 adds ListProfiles (specs/gui); v1.6 adds
+// RecordCancel (specs/record FR-220).
 package service
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/godbus/dbus/v5/introspect"
@@ -29,8 +31,8 @@ const (
 )
 
 // Minor is the minor version of io.github.bakiatmaca.Preppy1 (Version, u):
-// 4 in v1.4 (docs/protocol.md §4; the profile methods, specs/profiles).
-const Minor uint32 = 4
+// 6 in v1.6 (docs/protocol.md §4; RecordCancel, specs/record FR-220).
+const Minor uint32 = 6
 
 // ErrorPrefix starts the D-Bus error names of the results of
 // docs/protocol.md §5.2.
@@ -40,6 +42,7 @@ const ErrorPrefix = Interface + ".Error."
 type Recorder interface {
 	Start() extproto.Result
 	Stop(profile string) (daemon.StopResult, extproto.Result)
+	Cancel() extproto.Result
 }
 
 // Restorer is what the methods need from daemon.Restorer.
@@ -58,6 +61,47 @@ type methods struct {
 	// Start always sets it).
 	caller *callerCheck
 	owner  *planOwner
+	// profiles lists the profiles (record.Profiles); Start sets it.
+	profiles func() ([]record.Profile, error)
+}
+
+// ProfileEntry is one element of the ListProfiles reply, (stus)
+// (docs/protocol.md §3.1).
+type ProfileEntry struct {
+	Name string
+	// Modified is the mtime of the file in unix seconds.
+	Modified uint64
+	// Windows is the number of recorded windows; 0 if Error is set.
+	Windows uint32
+	// Error is why the file is not a readable recording; "" if it is.
+	Error string
+}
+
+// ListProfiles lists the profiles in the order of `preppy profiles`
+// (specs/gui FR-804, specs/profiles FR-606). The array is never nil. If the
+// profile directory cannot be read: org.freedesktop.DBus.Error.Failed.
+func (m methods) ListProfiles(sender dbus.Sender) (profiles []ProfileEntry, err *dbus.Error) {
+	if e := m.denied(sender); e != nil {
+		return []ProfileEntry{}, e
+	}
+	ps, e := m.profiles()
+	if e != nil {
+		return []ProfileEntry{}, dbus.MakeFailedError(e)
+	}
+	out := make([]ProfileEntry, 0, len(ps))
+	for _, p := range ps {
+		ent := ProfileEntry{Name: p.Name}
+		if t := p.Modified.Unix(); t > 0 {
+			ent.Modified = uint64(t)
+		}
+		if p.Err != nil {
+			ent.Error = p.Err.Error()
+		} else if p.Windows > 0 {
+			ent.Windows = uint32(p.Windows)
+		}
+		out = append(out, ent)
+	}
+	return out, nil
 }
 
 func (m methods) denied(sender dbus.Sender) *dbus.Error {
@@ -125,6 +169,15 @@ func (m methods) RecordStart(sender dbus.Sender) *dbus.Error {
 	return asError(m.rec.Start())
 }
 
+// RecordCancel is Cancel (specs/record FR-220): the open recording is
+// closed, nothing is read or written.
+func (m methods) RecordCancel(sender dbus.Sender) *dbus.Error {
+	if e := m.denied(sender); e != nil {
+		return e
+	}
+	return asError(m.rec.Cancel())
+}
+
 // RecordStop is RecordStopProfile for the default profile.
 func (m methods) RecordStop(sender dbus.Sender) (path string, windows uint32, warnings []string, err *dbus.Error) {
 	return m.RecordStopProfile(sender, record.DefaultProfile)
@@ -165,6 +218,7 @@ var methodsIntrospection = []introspect.Method{
 		{Name: "windows", Type: "u", Direction: "out"},
 		{Name: "warnings", Type: "as", Direction: "out"},
 	}},
+	{Name: "RecordCancel"},
 	{Name: "RecordStopProfile", Args: []introspect.Arg{
 		{Name: "profile", Type: "s", Direction: "in"},
 		{Name: "path", Type: "s", Direction: "out"},
@@ -187,6 +241,9 @@ var methodsIntrospection = []introspect.Method{
 		{Name: "results", Type: "aa{sv}", Direction: "out"},
 		{Name: "warnings", Type: "as", Direction: "out"},
 	}},
+	{Name: "ListProfiles", Args: []introspect.Arg{
+		{Name: "profiles", Type: "a(stus)", Direction: "out"},
+	}},
 }
 
 // Start exports io.github.bakiatmaca.Preppy1 (Version; RecordStart and
@@ -196,7 +253,9 @@ var methodsIntrospection = []introspect.Method{
 // for it. The object is exported before the name is taken, so a caller that
 // sees the name also sees the interface.
 func Start(conn *dbus.Conn, rec Recorder, res Restorer) error {
-	if err := conn.Export(methods{rec: rec, res: res, caller: newCallerCheck(conn), owner: &planOwner{}}, Path, Interface); err != nil {
+	m := methods{rec: rec, res: res, caller: newCallerCheck(conn), owner: &planOwner{},
+		profiles: func() ([]record.Profile, error) { return record.Profiles(os.Getenv) }}
+	if err := conn.Export(m, Path, Interface); err != nil {
 		return fmt.Errorf("export %s methods: %w", Interface, err)
 	}
 	props, err := prop.Export(conn, Path, prop.Map{

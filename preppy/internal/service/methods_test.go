@@ -20,6 +20,16 @@ type fakeRecorder struct {
 	res   extproto.Result
 	// profile, if set, gets the profile of Stop.
 	profile *string
+	cancel  extproto.Result
+	// cancelled, if set, counts the Cancel calls.
+	cancelled *int
+}
+
+func (f fakeRecorder) Cancel() extproto.Result {
+	if f.cancelled != nil {
+		*f.cancelled++
+	}
+	return f.cancel
 }
 
 func (f fakeRecorder) Start() extproto.Result { return f.start }
@@ -159,5 +169,24 @@ func TestProfileMethods(t *testing.T) {
 	}
 	if _, _, _, err := m.RestorePlanProfile(":1.5", "x"); err == nil || f.profile != "" {
 		t.Errorf("denied RestorePlanProfile: %q %v", f.profile, err)
+	}
+}
+
+// specs/record FR-220: RecordCancel is Cancel; its result travels as the
+// D-Bus error; a denied caller cancels nothing.
+func TestRecordCancel(t *testing.T) {
+	n := 0
+	m := methods{rec: fakeRecorder{cancelled: &n}}
+	if err := m.RecordCancel(":1.5"); err != nil || n != 1 {
+		t.Errorf("RecordCancel: %v, %d calls", err, n)
+	}
+	m = methods{rec: fakeRecorder{cancel: extproto.NoRecording(), cancelled: &n}}
+	if err := m.RecordCancel(":1.5"); err == nil || err.Name != ErrorPrefix+"NoRecording" {
+		t.Errorf("RecordCancel without a recording: %v", err)
+	}
+	n = 0
+	m = methods{rec: fakeRecorder{cancelled: &n}, caller: &callerCheck{fakePeer{uid: 1001}, 1000, statFn(nil)}}
+	if err := m.RecordCancel(":1.9"); err == nil || n != 0 {
+		t.Errorf("denied RecordCancel: %v, %d calls", err, n)
 	}
 }

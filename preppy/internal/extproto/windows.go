@@ -137,6 +137,18 @@ func (w Window) SandboxedAppID() (id string, ok bool) {
 // WMClass returns wm_class; ok is false for "".
 func (w Window) WMClass() (class string, ok bool) { return w.wmClass, w.wmClass != "" }
 
+// GUIApplicationID is the application id of the preppy GUI (specs/gui
+// FR-801); its .desktop id is GUIApplicationID + ".desktop".
+const GUIApplicationID = "io.github.bakiatmaca.Preppy.Gui"
+
+// PreppyGUI reports whether w is a window of the preppy GUI: its
+// gtk_application_id is GUIApplicationID or its app_id is the GUI's .desktop
+// id. Such a window is never recorded (specs/record FR-204) and never makes
+// an application already open (specs/restore FR-310; specs/gui FR-813).
+func (w Window) PreppyGUI() bool {
+	return w.gtkApplicationID == GUIApplicationID || w.appID == GUIApplicationID+".desktop"
+}
+
 // TransientFor returns the parent window's id; ok is false for "".
 func (w Window) TransientFor() (id string, ok bool) { return w.transientFor, w.transientFor != "" }
 

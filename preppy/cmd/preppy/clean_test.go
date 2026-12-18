@@ -11,14 +11,20 @@ import (
 
 func TestClean(t *testing.T) {
 	cases := map[string]string{
-		"plain /home/u/ä.txt": "plain /home/u/ä.txt",
-		"a\x1b[2Kb":           `a\x1b[2Kb`,
-		"line\r\nnext":        `line\x0d\x0anext`,
-		"tab\there":           `tab\x09here`,
-		"c1\u009bx":           `c1\x9bx`,
-		"rlo\u202etxt.exe":    `rlo\u202etxt.exe`,
-		"bad\xffutf8":         `bad\xffutf8`,
-		"":                    "",
+		"plain /home/u/ä.txt":   "plain /home/u/ä.txt",
+		"a\x1b[2Kb":             `a\x1b[2Kb`,
+		"line\r\nnext":          `line\x0d\x0anext`,
+		"tab\there":             `tab\x09here`,
+		"c1\u009bx":             `c1\x9bx`,
+		"rlo\u202etxt.exe":      `rlo\u202etxt.exe`,
+		"bad\xffutf8":           `bad\xffutf8`,
+		"ls\u2028fake line":     `ls\u2028fake line`,
+		"ps\u2029x":             `ps\u2029x`,
+		"alm\u061cx":            `alm\u061cx`,
+		"zw\u200b\u2060\ufeffx": `zw\u200b\u2060\ufeffx`,
+		"shy\u00ad\u180ex":      `shy\xad\u180ex`,
+		"emoji 👩\u200d💻":        "emoji 👩\u200d💻",
+		"":                      "",
 	}
 	for in, want := range cases {
 		if got := clean(in); got != want {

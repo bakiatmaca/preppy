@@ -133,7 +133,8 @@ type Terminal struct {
 }
 
 // kept returns the windows that are recorded: NORMAL, no transient_for (K10),
-// not open at Begin (FR-204), ordered by stable_sequence (FR-205).
+// not open at Begin and not a window of the preppy GUI (FR-204, gui FR-813),
+// ordered by stable_sequence (FR-205).
 func kept(beginIDs []string, end []extproto.Window) []extproto.Window {
 	begin := make(map[string]bool, len(beginIDs))
 	for _, id := range beginIDs {
@@ -141,7 +142,7 @@ func kept(beginIDs []string, end []extproto.Window) []extproto.Window {
 	}
 	var out []extproto.Window
 	for _, w := range end {
-		if w.WindowType != extproto.WindowTypeNormal || begin[w.ID] {
+		if w.WindowType != extproto.WindowTypeNormal || begin[w.ID] || w.PreppyGUI() {
 			continue
 		}
 		if _, ok := w.TransientFor(); ok {

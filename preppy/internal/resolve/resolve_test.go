@@ -13,7 +13,7 @@ import (
 	"github.com/bakiatmaca/preppy/preppy/internal/record"
 )
 
-// The desktop files are trimmed copies of Fedora 45's (preppy-vm,
+// The desktop files are trimmed copies of Fedora 45's (test VM,
 // /usr/share/applications), plus made-up ones for the edge cases.
 const (
 	textEditor = `[Desktop Entry]

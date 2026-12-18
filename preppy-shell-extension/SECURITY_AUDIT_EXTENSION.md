@@ -1,6 +1,8 @@
 # Security and privacy audit: preppy-shell-extension
 
 > **Follow-up (2026-12-16):** the status of each finding (fixed, partly fixed, open) is in `preppy/SECURITY_FIXES.md`.
+>
+> **Second audit (2026-12-18):** regression check and new findings F-15, F-16, K-01, K-02: see "Second audit" at the end of this file.
 
 Date: 2026-12-16. Scope: `metadata.json`, `extension.js`, `callerCheck.js`, `placement.js`,
 `placeWindow.js`, `Makefile` (repository state at the time of the audit, HEAD `42938ed`).
@@ -517,3 +519,98 @@ for developers.
   there. CONFIRMED.
 - **Logs:** apart from F-08 and F-11, the extension logs only `enable` and `disable` and
   error messages. The error messages contain no window data. CONFIRMED.
+
+---
+
+# Second audit (2026-12-18)
+
+Scope: the extension at `dc0ccaf` (release 0.4.0) and the RPM packaging (`../preppy/packaging/preppy.spec`, `../preppy/data/*`). The audit was read-only: no ssh, and no files were changed.
+
+Since the security fixes (`103669d`, before the monorepo merge), the only source change in the extension is `c51fb81` (extension v1.2). It adds the `gtk_window_object_path` key (`extension.js:213`) and sets `VERSION = 2`. `callerCheck.js`, `placement.js` and `placeWindow.js` are byte-identical to the audited fix state.
+
+`tools/unit-test.sh` was **not run**: it needs the VM.
+
+## Regression check
+
+| ID | Result | Where |
+|---|---|---|
+| F-01 | Present. Name-owner check and not-stopped check. **Still bypassable, see F-15** | `callerCheck.js:53-60`, `extension.js:118-124,159-169` |
+| F-02 | Present | `callerCheck.js:54-55`, `extension.js:119-120` |
+| F-04 | Present (`MAX_WORKSPACE = 35`) | `placement.js:23,53-54` |
+| F-05 | Present (override-redirect windows are filtered out) | `extension.js:242` |
+| F-06 | Present (`disabled` flag, re-check after each await) | `extension.js:269,287-292,305,335,352-353,387-390`; `placeWindow.js:259-260` |
+| F-08 | Present (once per sender, at most 64) | `extension.js:260,273-284` |
+| F-09, F-11 | Present (honoured in a headless shell only) | `extension.js:115,137-139,249,376-380` |
+| F-10 | Present | `placement.js:27,60-64,135-139`; `placeWindow.js:196-201,261` |
+| F-14 | Present. Note: `SECURITY_FIXES.md` of `preppy` is shipped, see K-01 | `Makefile:42` |
+
+The GUI never calls `org.gnome.Shell.Extensions.Preppy1`. It talks only to preppyd, so the extension's allowlist needs no GUI entry. The GUI does use GNOME Shell's public `org.gnome.Shell.Extensions` API: `GetExtensionInfo`, and `EnableExtension` after the user agrees in a dialog. This is the same as the CLI (design K18).
+
+| ID | Severity | Title |
+|---|---|---|
+| F-15 | Low | The F-01 caller check can still be bypassed: own the daemon's name, then exec preppyd so that it blocks writing to a full pipe |
+| F-16 | Info | The interface comment and protocol §2.1 still say `GetWindows` is "unfiltered" |
+| K-01 | Info | `SECURITY_FIXES.md` is shipped in the preppy source archive and the SRPM (same as P-12 in the daemon report) |
+| K-02 | Info | The shipped docs reveal development details: the `preppy-vm` alias and the VM's home path |
+
+## F-15: Bypass of the F-01 caller check (Low, PLAUSIBLE)
+
+**Description.** The F-01 fix rejects a borrowed connection in only two cases: the caller does not own `io.github.bakiatmaca.Preppy`, or the process is stopped (`T`/`t`). Nothing stops the attacker from owning the name itself while the real daemon is not running:
+- preppyd is started on demand by D-Bus activation, so the name is free before the first use in a session;
+- any same-user process can free it with `systemctl --user stop preppyd`.
+
+A process that is blocked (state `S`), rather than stopped, passes the state check.
+
+**Scenario.**
+1. Process P connects to the session bus as connection C and requests the daemon's name on C.
+2. P forks a helper H, which inherits C.
+3. P execs `/usr/libexec/preppyd` with stderr on a pipe that is already full. preppyd writes to stderr, at the usage message (`main.go:49-51`) or at the failed `RequestName` (`main.go:54`), and blocks in state `S`.
+4. H sends `GetWindows` or `PlaceWindow` on C.
+5. Every check passes: the pid is P, the exe is the fixed path, the mount namespace is the same, the state is `S`, and C owns the name.
+
+While the attacker holds the name, the real daemon cannot start. That makes the attack visible, but only when the user tries to use preppy.
+
+**Fix suggestion.**
+- Change F-01 in `SECURITY_FIXES.md` from "Fixed" to "Mitigated (partly)".
+- Name this technique under "Known limitations" in protocol §2.2. That is a protocol change, so it needs the user's approval.
+- Optional hardening: also require that the caller is the `MainPID` of `preppyd.service`, or that `/proc/<pid>/cgroup` ends in `/preppyd.service`. This raises the bar but is still not a boundary against the same user.
+
+## F-16: "Unfiltered" in the interface comment (Info, CONFIRMED)
+
+**Description.** `extension.js:53-54`, `docs/protocol.md:56-57,229` and the FR-104 row (`protocol.md:552`) still say that `GetWindows` is "unfiltered". Since the F-05 fix, override-redirect windows are left out. Any bus client can read the comment, because it is part of the introspection data. This is a documentation inconsistency only.
+
+**Fix suggestion.** Change the wording to "all windows except override-redirect". This is protocol §2.1, so ask the user first.
+
+## K-01: `SECURITY_FIXES.md` in the source archive (Info, CONFIRMED)
+
+**Description.**
+- `DIST_EXCLUDE` in `../preppy/Makefile:86` matches only `SECURITY_AUDIT_[A-Z]+\.md`.
+- So `preppy-0.4.0.tar.gz`, and the SRPM built from it, contain `SECURITY_FIXES.md`.
+- The binary RPM does not: `%doc` is only `README.md`.
+
+**Fix suggestion.** Use `SECURITY_[A-Z_]+\.md` in all three Makefiles.
+
+## K-02: Development details in shipped docs (Info, CONFIRMED)
+
+**Description.** These files are packed into the source archive and contain development details:
+- `INSTALL.md`, which describes the build workflow from the development machine to the VM, including `scp … preppy-vm:`;
+- `docs/protocol.md`, which uses `ssh preppy-vm` and the VM home path `/home/<vm-user>/…`.
+
+Nothing in them is sensitive.
+
+**Fix suggestion.** Optional: replace the alias and the path with placeholders, or accept it.
+
+## Checked, nothing found (packaging)
+
+- **Modes:** binaries 0755, data files 0644. No setuid files, no `%attr`, no `%config`, nothing outside `/usr`.
+- **Scriptlets:** `%post` only prints a notice (`preppy.spec:83-94`). There is no other scriptlet. Nothing runs on user data, and nothing enables the extension (FR-404).
+- **D-Bus service and systemd user unit:**
+  - `Exec=` and `ExecStart=` are absolute paths.
+  - There is no `Environment=` and no `[Install]` section.
+  - `SystemdService=` matches the bus name.
+- **Test hooks:** in an installed real session, `PREPPY_DEV_DAEMON` and `PREPPY_TEST_LOG_RECTS` are not honoured, because the shell is not headless. The daemon is built without the `devtools` tag.
+- **What reaches the RPM:** `tests/` and `tools/` are not shipped. `make install` installs only the listed files, and the archives exclude `tests/`, `tools/`, `logs/` and `AGENTS.md`.
+- **`gtk_window_object_path`:**
+  - Its type is checked (`s`), and it is sent only after the caller check.
+  - The value is the application's own D-Bus object path and holds no user data.
+  - The daemon uses it only for matching and does not write it to the recording.

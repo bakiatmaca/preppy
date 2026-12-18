@@ -166,6 +166,10 @@ func BuildPlan(rec record.Loaded, resolved []resolve.Launch, current []record.Mo
 				openIDs[id] = true
 			}
 		}
+		// A toolbox entry is already open when a window with its wm_class runs
+		// in its container. Both are declared by the window's side (wm_class,
+		// .containerenv), so a window can make an entry count as open and not
+		// be launched (security audit V-09, accepted: nothing is run).
 		for _, w := range open.Windows {
 			class, hasClass := w.WMClass()
 			pid, hasPID := w.PID()

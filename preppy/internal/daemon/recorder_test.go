@@ -499,3 +499,24 @@ func TestRecorderStopContainer(t *testing.T) {
 		t.Errorf("file = %s", b)
 	}
 }
+
+// AC-220 (daemon part): Cancel closes the open recording without calling the
+// shell and without writing; Stop then gives NoRecording and Start opens a
+// new recording. Without an open recording Cancel gives NoRecording.
+func TestRecorderCancel(t *testing.T) {
+	e := newRecEnv(t)
+	expectName(t, "Cancel without a recording", e.recorder.Cancel(), "NoRecording")
+	e.recorder.Start()
+	e.shell.take()
+	e.openWindow("3312616037", 3)
+	expectName(t, "Cancel", e.recorder.Cancel(), "")
+	if c := e.shell.take(); len(c) != 0 || e.writes != 0 {
+		t.Errorf("Cancel called the shell %q or wrote %d files", c, e.writes)
+	}
+	if e.recorder.Open() {
+		t.Error("recording still open after Cancel")
+	}
+	_, r := e.recorder.Stop("default")
+	expectName(t, "Stop after Cancel", r, "NoRecording")
+	expectName(t, "Start after Cancel", e.recorder.Start(), "")
+}

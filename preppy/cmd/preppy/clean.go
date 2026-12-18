@@ -13,8 +13,9 @@ import (
 // (security audit V-03). File names, URIs, .desktop Exec values and D-Bus
 // error bodies may hold ESC, CR, newlines or bidi overrides; printed as is
 // they could rewrite or hide lines of the plan shown before "Continue?".
-// Control characters, bidi formatting characters and invalid UTF-8 are
-// written as \xNN or \uNNNN; everything else is kept.
+// Control characters, bidi formatting characters, line separators, invisible
+// characters (unsafeRune) and invalid UTF-8 are written as \xNN or \uNNNN;
+// everything else is kept.
 func clean(s string) string {
 	if !needsClean(s) {
 		return s
@@ -49,11 +50,19 @@ func needsClean(s string) bool {
 	return false
 }
 
-// unsafeRune: C0 and C1 controls, DEL, and the bidi formatting characters
-// that reorder text on screen (LRM, RLM, LRE…RLO, LRI…PDI).
+// unsafeRune: C0 and C1 controls, DEL, the bidi formatting characters that
+// reorder text on screen (ALM, LRM, RLM, LRE…RLO, LRI…PDI), the line and
+// paragraph separators (a GTK label breaks the line there) and invisible
+// characters (soft hyphen, Mongolian vowel separator, zero width space, word
+// joiner, BOM). ZWJ (U+200D) is kept: emoji need it. The GUI's clean()
+// (preppy-gui/src/text.js) uses the same set (security audit G-05).
 func unsafeRune(r rune) bool {
 	return unicode.IsControl(r) ||
-		r == 0x200e || r == 0x200f ||
+		r == 0x00ad || r == 0x061c || r == 0x180e ||
+		r == 0x200b || r == 0x200e || r == 0x200f ||
+		r == 0x2028 || r == 0x2029 ||
 		(r >= 0x202a && r <= 0x202e) ||
-		(r >= 0x2066 && r <= 0x2069)
+		r == 0x2060 ||
+		(r >= 0x2066 && r <= 0x2069) ||
+		r == 0xfeff
 }

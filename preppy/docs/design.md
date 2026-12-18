@@ -1,7 +1,7 @@
 # Session Restore — Whiteboard
 
 > Fedora 45 · GNOME 51 · Wayland · Test VM kernel 7.3.8 · Hobby project (on GitHub later)
-> Last update: 14 December 2026 · Status: **Product repositories set up; protocol spec**
+> Last update: 18 December 2026 · Status: **Product repositories set up; protocol spec; GUI (K24)**
 
 ---
 
@@ -39,6 +39,7 @@ flowchart LR
   subgraph User["User session"]
     D["Go daemon<br/>(systemd user service)"]
     CLI["CLI"]
+    GUI["GUI (GJS)<br/>GTK4 · libadwaita"]
     LLM["llama-server<br/>(optional, child process)"]
     STORE[("Snapshots · plans<br/>rule store · eval set")]
   end
@@ -46,6 +47,7 @@ flowchart LR
   DC["Mutter DisplayConfig<br/>(D-Bus)"]
   EXT <-- "D-Bus (versioned API)" --> D
   CLI --> D
+  GUI -- "D-Bus (Preppy1)" --> D
   D --> K
   D --> DC
   D <-- "OpenAI-compatible HTTP" --> LLM
@@ -58,6 +60,7 @@ flowchart LR
 | **Daemon (Go)** | All the logic: recording, normalization, resolution, plan, execution | On Fedora the daemon, CLI and extension are in **one package** (K15); a separate EGO upload is out of scope (EGO rule: an extension cannot contain binaries). Starts as `preppyd.service` through D-Bus activation on the first CLI call. Monitor topology and raw EDID can be read without the extension: `org.gnome.Mutter.DisplayConfig` (`GetCurrentState`, `GetResources`; no access denial) or sysfs (Spike 03b) |
 | **llama-server** | For Layer 1 only; starts when needed, exits when the work is done | Zero RAM when idle |
 | **Store** | Snapshots (Start/Stop, JSON), plans, rules, evaluation set | Versioned schema |
+| **GUI (GJS)** | Profile list, plan + confirmation, recording mode; a client of io.github.bakiatmaca.Preppy1 like the CLI | GTK4/libadwaita, app id io.github.bakiatmaca.Preppy.Gui; no own logic |
 
 ---
 
@@ -277,6 +280,7 @@ The whole plan is checked before any application is launched.
 | K21 | **No systemd hardening of `preppyd.service` (security audit V-06, decided 2026-12-16):** applications started with `Exec=` are children of preppyd before they move to their scope, so every hardening directive (`UMask=`, `NoNewPrivileges=`, `SystemCallFilter=`, namespaces) would be inherited by the restored applications (`sudo` in a restored terminal would break, files would get other modes). Namespaces would also break K19. Prerequisite for hardening: start applications through the user manager (`StartTransientUnit` of a service with `ExecStart`), not as children; a separate spec |
 | K22 | **Named profiles (decided 2026-12-17):** several recordings, each under a kebab-case name; `default` stays `recording.json`, the others are `profiles/<name>.json` in the same directory. `pprestore` without a name asks if there are several. preppy closes no windows: changing profiles with open windows is the user's responsibility. The only window of the terminal in which `pprestore` runs does not count as already open (`specs/profiles`) |
 | K23 | **Toolbox applications (decided 2026-12-18, `specs/toolbox-apps`):** a window whose process runs in a toolbox container is recorded with the container name and its `wm_class` (schema 4; older recordings are not read). Restore starts it in that container through the user's own `toolbox run --container <name>` shortcut, never with the recorded argv (same trust model as `Exec=`), and matches it by `wm_class` + container, so the same application in several containers is told apart. No `StartupWMClass` setup is needed. Out of scope: distrobox, plain podman, terminals inside a container, documents on this path |
+| K24 | **GUI (decided 2026-12-18, specs/gui):** a separate GJS/libadwaita application, a client of Preppy1 (CLI 1.5 adds ListProfiles). Restore shows the plan; "Restore" is the confirmation (Principle 6). Recording mode has no window: a persistent notification with a "Stop" action. The GUI's own windows are never recorded and never count as already open (record FR-204, restore FR-310). It enables the extension with consent as the CLI does (K18) |
 
 ---
 

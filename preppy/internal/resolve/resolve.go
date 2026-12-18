@@ -89,6 +89,11 @@ type Launch struct {
 	Container string
 }
 
+// maskLocation is a Nautilus location as the plan shows it: a password in the
+// URI and secret query parameters masked like argv (FR-209; security audit
+// P-10). Locations holds the location unchanged: Files needs it to connect.
+func maskLocation(loc string) string { return redact.Argv([]string{loc})[0] }
+
 // Env is the outside world of Resolve.
 type Env struct {
 	// Getenv reads the session environment: HOME, XDG_DATA_HOME,
@@ -103,6 +108,34 @@ type Env struct {
 	// be stopped; toolbox-apps FR-706, tasks.md K-T2). err: it could not
 	// be checked. nil: not checked.
 	ContainerExists func(name string) (bool, error)
+
+	// cache is set by ResolveAll for the windows of one recording.
+	cache *resolveCache
+}
+
+// resolveCache holds what ResolveAll asks only once for all windows of a
+// recording: the toolbox shortcuts and whether a container exists (security
+// audit V-08: a recording with many toolbox windows must not start podman
+// and scan the data directories for each).
+type resolveCache struct {
+	shortcuts map[string][]shortcut
+	exists    map[string]existsResult
+}
+
+type existsResult struct {
+	ok  bool
+	err error
+}
+
+// ResolveAll is Resolve for every window of a recording, in order. The
+// toolbox lookups are shared between the windows.
+func ResolveAll(ws []record.Window, env Env) []Launch {
+	env.cache = &resolveCache{exists: map[string]existsResult{}}
+	out := make([]Launch, len(ws))
+	for i, w := range ws {
+		out[i] = Resolve(w, env)
+	}
+	return out
 }
 
 // terminalFlags opens a new window of a known terminal in a directory, when
@@ -159,7 +192,7 @@ func Resolve(w record.Window, env Env) Launch {
 	if id == nautilusID && len(w.Locations) > 0 {
 		l.Method = MethodNautilus
 		l.Locations = append([]string(nil), w.Locations...)
-		l.Command = "Files: " + w.Locations[0]
+		l.Command = "Files: " + maskLocation(w.Locations[0])
 		if n := len(w.Locations) - 1; n == 1 {
 			l.Command += " (+1 tab)"
 		} else if n > 1 {
@@ -168,7 +201,7 @@ func Resolve(w record.Window, env Env) Launch {
 		for _, loc := range w.Locations {
 			if !strings.HasPrefix(loc, "file://") {
 				// Security audit V-04: Files will connect to it.
-				l.Warnings = append(l.Warnings, "network location, Files will connect to it: "+loc)
+				l.Warnings = append(l.Warnings, "network location, Files will connect to it: "+maskLocation(loc))
 			}
 		}
 		return l

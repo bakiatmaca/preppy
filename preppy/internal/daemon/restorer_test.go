@@ -239,11 +239,16 @@ func newRestEnv(t *testing.T) *restEnv {
 			}
 			return ""
 		},
-		Resolve: func(rw recording.Window) resolve.Launch {
-			if *rw.AppID == "missing.desktop" {
-				return resolve.Launch{DesktopID: *rw.AppID, Reason: "no .desktop file: missing.desktop"}
+		Resolve: func(ws []recording.Window) []resolve.Launch {
+			out := make([]resolve.Launch, len(ws))
+			for i, rw := range ws {
+				if *rw.AppID == "missing.desktop" {
+					out[i] = resolve.Launch{DesktopID: *rw.AppID, Reason: "no .desktop file: missing.desktop"}
+					continue
+				}
+				out[i] = resolve.Launch{Method: resolve.MethodExec, DesktopID: *rw.AppID, Argv: []string{"x"}, Command: "x"}
 			}
-			return resolve.Launch{Method: resolve.MethodExec, DesktopID: *rw.AppID, Argv: []string{"x"}, Command: "x"}
+			return out
 		},
 		Monitors: func(context.Context) ([]recording.Monitor, string) { return nowMonitors, "" },
 		Launcher: e.launcher,
@@ -896,9 +901,13 @@ func TestRestoreToolbox(t *testing.T) {
 	const vscode = "com.microsoft.VSCode"
 	e := newRestEnv(t)
 	pids := map[string]uint32{"dev-vscode": 41, "other": 51}
-	e.r.deps.Resolve = func(w recording.Window) resolve.Launch {
-		return resolve.Launch{Method: resolve.MethodExec, DesktopID: "code-" + *w.Container + ".desktop",
-			Container: *w.Container, Argv: []string{"toolbox", "run", "-c", *w.Container, "code"}, Command: "toolbox"}
+	e.r.deps.Resolve = func(ws []recording.Window) []resolve.Launch {
+		out := make([]resolve.Launch, len(ws))
+		for i, w := range ws {
+			out[i] = resolve.Launch{Method: resolve.MethodExec, DesktopID: "code-" + *w.Container + ".desktop",
+				Container: *w.Container, Argv: []string{"toolbox", "run", "-c", *w.Container, "code"}, Command: "toolbox"}
+		}
+		return out
 	}
 	e.r.deps.ContainerOf = func(pid uint32) string {
 		for c, p := range pids {

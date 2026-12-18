@@ -88,8 +88,22 @@ func unusable(e entry, env Env) string {
 // with that container. For an id in several directories only the first
 // directory's file counts. The order is the data directory order, then the
 // file id in byte order. Unreadable or malformed files are no candidates.
+//
+// With a cache (ResolveAll) the data directories are scanned once for all
+// containers (security audit V-08).
 func toolboxShortcuts(env Env, container string) []shortcut {
-	var out []shortcut
+	if env.cache == nil {
+		return allToolboxShortcuts(env)[container]
+	}
+	if env.cache.shortcuts == nil {
+		env.cache.shortcuts = allToolboxShortcuts(env)
+	}
+	return env.cache.shortcuts[container]
+}
+
+// allToolboxShortcuts is toolboxShortcuts for every container at once.
+func allToolboxShortcuts(env Env) map[string][]shortcut {
+	out := map[string][]shortcut{}
 	seen := map[string]bool{}
 	for _, d := range dataDirs(env.Getenv) {
 		apps := path.Join(d, "applications")
@@ -119,15 +133,31 @@ func toolboxShortcuts(env Env, container string) []shortcut {
 			if err != nil {
 				return nil
 			}
-			if c, prog, ok := toolboxRun(argv); ok && c == container {
+			if c, prog, ok := toolboxRun(argv); ok {
 				found = append(found, shortcut{e: e, container: c, program: prog})
 			}
 			return nil
 		})
 		slices.SortFunc(found, func(a, b shortcut) int { return strings.Compare(a.e.ID, b.e.ID) })
-		out = append(out, found...)
+		for _, s := range found {
+			out[s.container] = append(out[s.container], s)
+		}
 	}
 	return out
+}
+
+// containerExists is env.ContainerExists, asked once per container name with
+// a cache (V-08).
+func containerExists(env Env, name string) (bool, error) {
+	if env.cache == nil {
+		return env.ContainerExists(name)
+	}
+	if r, ok := env.cache.exists[name]; ok {
+		return r.ok, r.err
+	}
+	ok, err := env.ContainerExists(name)
+	env.cache.exists[name] = existsResult{ok, err}
+	return ok, err
 }
 
 // selectShortcut picks the shortcut of a window among the candidates of its
@@ -184,7 +214,7 @@ func resolveToolbox(w record.Window, env Env) Launch {
 	}
 	l := Launch{Container: container}
 	if env.ContainerExists != nil {
-		exists, err := env.ContainerExists(container)
+		exists, err := containerExists(env, container)
 		switch {
 		case err != nil:
 			l.Warnings = append(l.Warnings, "could not check toolbox container "+container+": "+err.Error())

@@ -2,7 +2,7 @@
 
 // Package procctx reads the process context of a recorded window from /proc
 // (specs/record FR-207, FR-210, FR-211). The file system is passed in as an
-// fs.FS rooted at /proc (os.DirFS("/proc") in the daemon, fstest.MapFS in
+// fs.FS rooted at /proc (procctx.OS() in the daemon, fstest.MapFS in
 // tests), so it reads only what it is given and nothing else.
 //
 // "Absent" values: "" for strings, nil for slices and maps, 0 for StartTime, -1
@@ -12,10 +12,14 @@ package procctx
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"io/fs"
+	"os"
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/bakiatmaca/preppy/preppy/internal/redact"
 )
@@ -119,12 +123,95 @@ const containerEnv = "root/run/.containerenv"
 // of /proc/<pid>/root/run/.containerenv, with its quotes removed
 // (toolbox-apps FR-701). "" if pid runs in no container, the file cannot be
 // read or has no name. Only that file is read.
+//
+// The file lies in a root file system the process may control (its own
+// mount namespace), so it is read with care (security audit V-07): only a
+// regular file, at most maxContainerEnv bytes, and with OS (the real /proc)
+// without leaving the process root and without waiting on a FIFO.
 func Container(proc fs.FS, pid uint32) string {
-	b, err := fs.ReadFile(proc, strconv.FormatUint(uint64(pid), 10)+"/"+containerEnv)
+	var b []byte
+	var err error
+	if r, ok := proc.(containerEnvReader); ok {
+		b, err = r.readContainerEnv(pid)
+	} else {
+		b, err = readContainerEnvFS(proc, strconv.FormatUint(uint64(pid), 10)+"/"+containerEnv)
+	}
 	if err != nil {
 		return ""
 	}
 	return containerName(b)
+}
+
+// maxContainerEnv bounds the read of .containerenv: podman writes a few
+// hundred bytes.
+const maxContainerEnv = 64 << 10
+
+// containerEnvReader is implemented by OS: it reads .containerenv of pid in
+// a way an fs.FS cannot.
+type containerEnvReader interface {
+	readContainerEnv(pid uint32) ([]byte, error)
+}
+
+// OS returns /proc of the running system as an fs.FS for Read, ParentPIDs
+// and Container. Use it instead of os.DirFS("/proc") in the daemon: with it
+// Container reads .containerenv safely (V-07).
+func OS() fs.FS { return osProc{os.DirFS("/proc")} }
+
+type osProc struct{ fs.FS }
+
+// readContainerEnv opens run/.containerenv inside /proc/<pid>/root with
+// os.Root, so neither ".." nor a symbolic link (absolute ones included)
+// leads out of the process root. O_NONBLOCK: a FIFO must not block the
+// open; O_NOFOLLOW: the file itself must not be a link.
+func (osProc) readContainerEnv(pid uint32) ([]byte, error) {
+	return readContainerEnvIn("/proc/" + strconv.FormatUint(uint64(pid), 10) + "/root")
+}
+
+// readContainerEnvIn reads run/.containerenv below the directory dir, which
+// it treats as the root (see readContainerEnv).
+func readContainerEnvIn(dir string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := root.OpenFile("run/.containerenv", os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readRegular(f)
+}
+
+// readContainerEnvFS is the fs.FS fallback (tests): a regular file only, and
+// a bounded read.
+func readContainerEnvFS(proc fs.FS, name string) ([]byte, error) {
+	f, err := proc.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readRegular(f)
+}
+
+// readRegular reads f if it is a regular file of at most maxContainerEnv
+// bytes.
+func readRegular(f fs.File) ([]byte, error) {
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxContainerEnv+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxContainerEnv {
+		return nil, errors.New("file too large")
+	}
+	return b, nil
 }
 
 // containerName parses the name= line of a .containerenv file. A value in

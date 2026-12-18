@@ -90,7 +90,7 @@ func serve() error {
 func newRecorder(conn *dbus.Conn) *daemon.Recorder {
 	caller := bus.ConnCaller{Conn: conn}
 	return daemon.NewRecorder(daemon.New(shellclient.New(conn), selfExe()), daemon.RecorderDeps{
-		Proc: os.DirFS("/proc"),
+		Proc: procctx.OS(),
 		Dev:  os.DirFS("/dev"),
 		Monitors: func(ctx context.Context) ([]record.Monitor, string) {
 			return display.Monitors(ctx, caller)
@@ -144,7 +144,7 @@ func newRestorer(conn *dbus.Conn) *daemon.Restorer {
 	return daemon.NewRestorer(daemon.New(shell, selfExe()), shell, daemon.RestorerDeps{
 		Getenv:   os.Getenv,
 		ReadFile: record.ReadFile,
-		Resolve:  func(w record.Window) resolve.Launch { return resolve.Resolve(w, env) },
+		Resolve:  func(ws []record.Window) []resolve.Launch { return resolve.ResolveAll(ws, env) },
 		Monitors: func(ctx context.Context) ([]record.Monitor, string) {
 			return display.Monitors(ctx, caller)
 		},
@@ -153,7 +153,7 @@ func newRestorer(conn *dbus.Conn) *daemon.Restorer {
 		Now:                     time.Now,
 		Sleep:                   time.Sleep,
 		SerialKey:               machineID(),
-		Parents:                 func(pid uint32) []uint32 { return procctx.ParentPIDs(os.DirFS("/proc"), pid) },
-		ContainerOf:             func(pid uint32) string { return procctx.Container(os.DirFS("/proc"), pid) },
+		Parents:                 func(pid uint32) []uint32 { return procctx.ParentPIDs(procctx.OS(), pid) },
+		ContainerOf:             func(pid uint32) string { return procctx.Container(procctx.OS(), pid) },
 	})
 }

@@ -91,3 +91,24 @@ func TestRequireRecord(t *testing.T) {
 		}
 	}
 }
+
+// specs/record FR-220: RecordCancel calls the method; a daemon result comes
+// back as itself; RequireCancel needs 1.6.
+func TestRecordCancel(t *testing.T) {
+	f := &fakeCaller{}
+	if r := RecordCancel(context.Background(), f); r.Name() != "" {
+		t.Fatalf("RecordCancel = %q", r.Name())
+	}
+	if want := service.BusName + " " + string(service.Path) + " " + service.Interface + ".RecordCancel"; len(f.calls) != 1 || f.calls[0] != want {
+		t.Errorf("calls = %q, want %q", f.calls, want)
+	}
+	if r := RecordCancel(context.Background(), &fakeCaller{err: daemonErr("NoRecording", "")}); r.Name() != "NoRecording" || r.ExitCode() != 14 {
+		t.Errorf("no recording: %q %d", r.Name(), r.ExitCode())
+	}
+	if r := RequireCancel(5); r.Name() != "DaemonIncompatible" {
+		t.Errorf("RequireCancel(5) = %q", r.Name())
+	}
+	if r := RequireCancel(6); r.Name() != "" {
+		t.Errorf("RequireCancel(6) = %q", r.Name())
+	}
+}

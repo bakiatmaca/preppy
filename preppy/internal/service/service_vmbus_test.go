@@ -61,6 +61,11 @@ func connect(t *testing.T) *dbus.Conn {
 // Start fails instead of queueing.
 func TestService(t *testing.T) {
 	requireIsolatedBus(t)
+	// ListProfiles reads the profiles through os.Getenv (Start): never the
+	// user's recordings (specs/gui T-811).
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("XDG_CONFIG_HOME", state)
 
 	daemonConn := connect(t)
 	// The real recorder on a bus without gnome-shell: every Start fails
@@ -122,11 +127,12 @@ func TestService(t *testing.T) {
 			}
 			sigs = append(sigs, sig+")")
 		}
-		want := "RecordStart() RecordStop(out s path;out u windows;out as warnings;) " +
+		want := "RecordStart() RecordStop(out s path;out u windows;out as warnings;) RecordCancel() " +
 			"RecordStopProfile(in s profile;out s path;out u windows;out as warnings;) " +
 			"RestorePlan(out s plan_id;out aa{sv} plan;out as warnings;) " +
 			"RestorePlanProfile(in s profile;out s plan_id;out aa{sv} plan;out as warnings;) " +
-			"RestoreRun(in s plan_id;out aa{sv} results;out as warnings;)"
+			"RestoreRun(in s plan_id;out aa{sv} results;out as warnings;) " +
+			"ListProfiles(out a(stus) profiles;)"
 		if strings.Join(sigs, " ") != want {
 			t.Errorf("methods = %q, want %q (docs/protocol.md §3.1)", strings.Join(sigs, " "), want)
 		}
@@ -139,14 +145,33 @@ func TestService(t *testing.T) {
 		}
 	})
 
-	t.Run("Version is 4", func(t *testing.T) {
+	t.Run("Version is 6", func(t *testing.T) {
 		v, err := client.Object(BusName, Path).GetProperty(Interface + ".Version")
 		if err != nil {
 			t.Fatalf("Get Version: %v", err)
 		}
-		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 4 {
-			t.Errorf("Version = %v (%s), want uint32 4", v.Value(), v.Signature())
+		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 6 {
+			t.Errorf("Version = %v (%s), want uint32 6", v.Value(), v.Signature())
 		}
+	})
+
+	// specs/gui AC-804 on the bus: the reply type is a(stus).
+	t.Run("ListProfiles", func(t *testing.T) {
+		call := client.Object(BusName, Path).Call(Interface+".ListProfiles", 0)
+		if call.Err != nil {
+			t.Fatalf("ListProfiles: %v", call.Err)
+		}
+		// godbus decodes a struct as []interface{}; storing into
+		// []ProfileEntry succeeds only for a(stus). The introspection
+		// subtest checks the declared type.
+		var ps []ProfileEntry
+		if err := call.Store(&ps); err != nil || len(call.Body) != 1 {
+			t.Fatalf("ListProfiles body = %#v: %v; want one a(stus)", call.Body, err)
+		}
+		if len(ps) != 0 {
+			t.Errorf("ListProfiles = %+v; want no profiles on the test bus", ps)
+		}
+		t.Logf("ListProfiles: %+v", ps)
 	})
 
 	// FR-215 on the bus: a result travels as
@@ -158,6 +183,15 @@ func TestService(t *testing.T) {
 			t.Fatalf("RecordStart error = %#v, want %sShellNotRunning with one body value", err, ErrorPrefix)
 		}
 		t.Logf("RecordStart: %s %v", e.Name, e.Body)
+	})
+
+	// specs/record FR-220 on the bus.
+	t.Run("RecordCancel without a recording", func(t *testing.T) {
+		err := client.Object(BusName, Path).Call(Interface+".RecordCancel", 0).Err
+		var e dbus.Error
+		if !errors.As(err, &e) || e.Name != ErrorPrefix+"NoRecording" {
+			t.Fatalf("RecordCancel error = %#v, want %sNoRecording", err, ErrorPrefix)
+		}
 	})
 
 	t.Run("RecordStop without a recording", func(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 	"github.com/bakiatmaca/preppy/preppy/internal/record"
 )
 
-// codeDevToolbox is the user's shortcut on preppy-vm (2026-12-18).
+// codeDevToolbox is the user's shortcut on the test VM (2026-12-18).
 const codeDevToolbox = `[Desktop Entry]
 Name=Visual Studio Code dev (Toolbox)
 Exec=toolbox run --container dev-vscode -- code

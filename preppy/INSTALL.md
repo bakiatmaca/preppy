@@ -1,11 +1,11 @@
 # Building and installing the preppy RPM
 
-This guide builds the Fedora package from the two projects of this repository
-(`preppy`, `preppy-shell-extension`), installs it
+This guide builds the Fedora package from the three projects of this repository
+(`preppy`, `preppy-shell-extension`, `preppy-gui`), installs it
 on the test VM (Fedora 45, GNOME 51) and checks that the extension, the
 daemon and the CLI work. For a source install without RPM, see `README.md`.
 
-The package holds the daemon, the CLI and the GNOME Shell extension. Installing
+The package holds the daemon, the CLI, the GNOME Shell extension and the GUI (Preppy). Installing
 it does **not** enable the extension, and it does not change any user setting
 (specs/packaging FR-404).
 
@@ -20,15 +20,17 @@ In the `preppy` directory of the repository:
 
 ```sh
 # The version must match "Version:" in packaging/preppy.spec.
-grep '^Version:' packaging/preppy.spec          # -> 0.3.0
+grep '^Version:' packaging/preppy.spec          # -> 0.4.0
 
 # The tree should be clean: "make dist" packs the working tree,
 # uncommitted changes included (it only prints a warning).
-# This lists the changes of the whole repository, both projects included.
+# This lists the changes of the whole repository, all projects included.
+# New files must be staged (git add) to be packed: make dist packs tracked files only.
 git status --short
 
-make VERSION=0.3.0 dist                               # preppy-0.3.0.tar.gz, with vendor/
-make -C ../preppy-shell-extension VERSION=0.3.0 dist  # preppy-shell-extension-0.3.0.tar.gz
+make VERSION=0.4.0 dist                               # preppy-0.4.0.tar.gz, with vendor/
+make -C ../preppy-shell-extension VERSION=0.4.0 dist  # preppy-shell-extension-0.4.0.tar.gz
+make -C ../preppy-gui VERSION=0.4.0 dist              # preppy-gui-0.4.0.tar.gz
 ```
 
 `make dist` runs `go mod vendor`, which needs network access or a Go module
@@ -37,11 +39,14 @@ cache that already holds the dependencies. The RPM build itself is offline.
 ## 2. Copy the archives and the spec to the VM (dev machine)
 
 ```sh
-scp preppy-0.3.0.tar.gz \
-    ../preppy-shell-extension/preppy-shell-extension-0.3.0.tar.gz \
+scp preppy-0.4.0.tar.gz \
+    ../preppy-shell-extension/preppy-shell-extension-0.4.0.tar.gz \
+    ../preppy-gui/preppy-gui-0.4.0.tar.gz \
     packaging/preppy.spec \
-    preppy-vm:
+    <vm>:
 ```
+
+`<vm>` is the ssh host of the test VM.
 
 ## 3. Build the RPM in a toolbox (VM)
 
@@ -57,16 +62,17 @@ toolbox list
 toolbox create --assumeyes --distro fedora --release 45 preppy-build
 
 # BuildRequires of the spec (gcc is needed: %gobuild links with
-# -linkmode=external), plus rpm-build and rpmlint.
+# -linkmode=external; desktop-file-utils checks the GUI's .desktop file),
+# plus rpm-build and rpmlint.
 toolbox run -c preppy-build sudo dnf install -y \
-    rpm-build rpmlint golang go-rpm-macros systemd-rpm-macros make gcc
+    rpm-build rpmlint golang go-rpm-macros systemd-rpm-macros make gcc desktop-file-utils
 ```
 
 Put the sources in place and build:
 
 ```sh
 mkdir -p ~/rpmbuild/SOURCES ~/rpmbuild/SPECS
-mv ~/preppy-0.3.0.tar.gz ~/preppy-shell-extension-0.3.0.tar.gz ~/rpmbuild/SOURCES/
+mv ~/preppy-0.4.0.tar.gz ~/preppy-shell-extension-0.4.0.tar.gz ~/preppy-gui-0.4.0.tar.gz ~/rpmbuild/SOURCES/
 mv ~/preppy.spec ~/rpmbuild/SPECS/
 
 toolbox run -c preppy-build rpmbuild -ba ~/rpmbuild/SPECS/preppy.spec 2>&1 \
@@ -87,16 +93,16 @@ toolbox run -c preppy-build rpmbuild --define "_topdir $HOME/rpmbuild" \
 The exit status must be `0`. (`tee` always succeeds, so the pipeline's own
 status says nothing about the build; `PIPESTATUS[0]` is the status of
 `rpmbuild`.) The `%check` section runs the Go tests; every package must
-report `ok`.
+report `ok`. It also runs `desktop-file-validate` on the GUI's `.desktop` file.
 
-Output in `~/rpmbuild/RPMS/x86_64/`: `preppy-0.3.0-2.fc45.x86_64.rpm`, plus
+Output in `~/rpmbuild/RPMS/x86_64/`: `preppy-0.4.0-1.fc45.x86_64.rpm`, plus
 `-debuginfo` and `-debugsource` packages, which you do not need to install.
 The source package is in `~/rpmbuild/SRPMS/`.
 
 ## 4. Check the package (VM)
 
 ```sh
-RPM=~/rpmbuild/RPMS/x86_64/preppy-0.3.0-2.fc45.x86_64.rpm
+RPM=~/rpmbuild/RPMS/x86_64/preppy-0.4.0-1.fc45.x86_64.rpm
 
 toolbox run -c preppy-build rpmlint ~/rpmbuild/SPECS/preppy.spec "$RPM"
 rpm -qlvp "$RPM"
@@ -107,8 +113,11 @@ rpm -qp --requires "$RPM"
 
 | Warning | Reason |
 |---|---|
-| `no-manual-page-for-binary` (preppy, ppsave, pprestore) | man pages are out of scope |
-| `invalid-url Source0`, `invalid-url Source1` | the archives are local `make dist` output, not downloads |
+| `no-manual-page-for-binary` (preppy, ppsave, pprestore, preppy-gui) | man pages are out of scope |
+| `invalid-url Source0`, `Source1`, `Source2` | the archives are local `make dist` output, not downloads |
+
+GTK 4 and libadwaita are not named in `Requires`: `gnome-shell >= 51` brings
+them, and naming them is the rpmlint error `explicit-lib-dependency`.
 
 `rpm -qlvp` must list these files with these permissions, plus only the
 license, the README and `/usr/lib/.build-id/` links:
@@ -121,6 +130,10 @@ license, the README and `/usr/lib/.build-id/` links:
 | `/usr/share/dbus-1/services/io.github.bakiatmaca.Preppy.service` | 0644 |
 | `/usr/lib/systemd/user/preppyd.service` | 0644 |
 | `/usr/share/gnome-shell/extensions/preppy@bakiatmaca.github.io/` (`metadata.json`, `extension.js`, `callerCheck.js`, `placement.js`, `placeWindow.js`) | 0644 |
+| `/usr/bin/preppy-gui` | 0755 |
+| `/usr/share/preppy-gui/src/` (`main.js`, `mainWindow.js`, `stopWindow.js`, `ui.js`, `daemonClient.js`, `extensionState.js`, `text.js`, `messages.js`) | 0644 |
+| `/usr/share/applications/io.github.bakiatmaca.Preppy.Gui.desktop` | 0644 |
+| `/usr/share/icons/hicolor/symbolic/apps/io.github.bakiatmaca.Preppy.Gui-symbolic.svg` | 0644 |
 
 ## 5. Install (VM)
 
@@ -152,7 +165,7 @@ another session (for example SSH) is open.
 First install:
 
 ```sh
-sudo dnf install ~/rpmbuild/RPMS/x86_64/preppy-0.3.0-2.fc45.x86_64.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/preppy-0.4.0-1.fc45.x86_64.rpm
 ```
 
 At the end of the transaction the package prints what is left to do (step 6):
@@ -167,12 +180,12 @@ After an upgrade, log out and back in, and run: systemctl --user stop preppyd
 ```
 
 If the same version and release are already installed (a rebuild of
-`0.3.0-2`), `dnf install` does nothing and only says the package is already
+`0.4.0-1`), `dnf install` does nothing and only says the package is already
 installed. Reinstall it instead, or raise `Release:` in the spec before
 building:
 
 ```sh
-sudo dnf reinstall ~/rpmbuild/RPMS/x86_64/preppy-0.3.0-2.fc45.x86_64.rpm
+sudo dnf reinstall ~/rpmbuild/RPMS/x86_64/preppy-0.4.0-1.fc45.x86_64.rpm
 ```
 
 On an upgrade or a reinstall, a daemon that is already running keeps using the
@@ -181,6 +194,14 @@ the new binary:
 
 ```sh
 systemctl --user stop preppyd
+```
+
+The same holds for the GUI: a Preppy that is still running (an open window,
+or recording mode waiting for Stop) keeps the old code, and opening Preppy
+again only brings that instance back. Quit it first:
+
+```sh
+pkill -f preppy-gui/src/main.js
 ```
 
 ## 6. Log in again and enable the extension (VM, as your user)
@@ -264,6 +285,20 @@ pprestore --yes     # the application opens at the same place and size
 
 `ppsave stop <name>` and `pprestore <name>` use a named profile instead of
 `default`; see "Profiles" in [README.md](README.md).
+
+### The GUI
+
+Open **Preppy** from the Activities overview (or run `preppy-gui`). It checks
+the daemon and the extension, then lists the profiles:
+
+- **Save** closes the window and shows a "Recording" notification with a
+  **Stop** button. Open and arrange your applications, press **Stop**, choose
+  an existing profile or type a new name. A notification reports the result
+  and the application quits.
+- Select a profile to see its restore plan; **Restore** runs it. The window
+  closes, a notification reports the result and the application quits.
+
+The GUI's own windows are never recorded.
 
 ### What the errors mean
 

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Preppy
+Comment=Save and restore your window layouts
+Exec=preppy-gui
+Icon=io.github.bakiatmaca.Preppy.Gui-symbolic
+Terminal=false
+Categories=GNOME;GTK;Utility;
+Keywords=session;restore;layout;windows;profile;
+StartupNotify=true

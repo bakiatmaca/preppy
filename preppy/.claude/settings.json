@@ -9,7 +9,8 @@
     ],
     "additionalDirectories": [
       "../preppy-spikes",
-      "../preppy-shell-extension"
+      "../preppy-shell-extension",
+      "../preppy-gui"
     ]
   },
 "hooks": {

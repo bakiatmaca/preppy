@@ -1,6 +1,8 @@
 # preppy daemon and CLI: security and privacy audit
 
 > **Follow-up (2026-12-16):** the status of each finding (fixed, partly fixed, open) is in `preppy/SECURITY_FIXES.md`.
+>
+> **Second audit (2026-12-18):** changes up to release 0.4.0 (profiles, toolbox apps, Nautilus locations, GUI client). New findings V-07 to V-09 and P-07 to P-12, and a regression check of every earlier fix: see "Second audit" at the end of this file.
 
 Scope: the Go code in `preppy` (`cmd/preppy`, `cmd/preppyd`, `internal/...`), `data/`, `Makefile`, `packaging/preppy.spec`, `go.mod`. The extension (`preppy-shell-extension`) was read only where the protocol boundary required it. No code was changed. `go vet ./...` and `go test ./...` pass. `govulncheck` is not installed on this machine, so it was not run.
 
@@ -345,3 +347,213 @@ A grep of every non-test consumer shows that restore uses only `process.argv`, `
 - **Other local users:** they cannot reach the daemon (session bus is per uid), and the daemon has no system bus or network listener.
 - **Install files:** binaries 0755, D-Bus service and unit 0644 (`Makefile:66-73`). The D-Bus service file only activates the user unit. No `[Install]` section, no `%post` that changes state.
 - **`go vet ./...`:** clean. **`go test ./...`:** all packages pass.
+
+---
+
+# Second audit (2026-12-18)
+
+Scope: the changes since the last security commit `17947b9`, up to `dc0ccaf` (release 0.4.0):
+- profiles (`internal/record/profile.go`, `cmd/preppy/profiles.go`);
+- toolbox apps (`internal/resolve/toolbox.go`, `cmd/preppyd/container.go`, `internal/procctx`, `internal/restore/caller.go`, `match.go`);
+- multi-instance Nautilus locations (`internal/record/locations.go`);
+- the D-Bus methods added for the GUI client (`internal/service/service.go`, `caller.go`);
+- Exec quote parsing (`internal/resolve/exec.go`).
+
+The audit also re-checked every earlier fix. It was split into two parts, security and privacy, each done read-only by a separate subagent; the main findings were then checked against the source.
+
+How the findings were checked:
+- `go build ./...`, `go vet ./...` and `go test ./...` pass, and `gofmt -l` prints nothing.
+- V-07 was reproduced with throwaway overlay tests (`go test -overlay`, outside the repository) and a foreign mount namespace (`unshare -Urm`).
+- **govulncheck was not run**: it is not installed on the development machine.
+
+The GUI (`preppy-gui`) was audited at the same time: `../preppy-gui/SECURITY_AUDIT_GUI.md`. The extension and the packaging were re-checked: `../preppy-shell-extension/SECURITY_AUDIT_EXTENSION.md`, section "Second audit". The status of each finding is in `SECURITY_FIXES.md`, section "Fourth round".
+
+## Summary
+
+Every earlier fix still holds; nothing has regressed.
+- Every new D-Bus method (`ListProfiles`, `RecordCancel`, `RecordStopProfile`, `RestorePlanProfile`) goes through the V-01 caller check.
+- Profile names are checked against `^[a-z0-9]+(-[a-z0-9]+)*$` (at most 64 bytes) at every entry point before any path is built, so they cannot cause path traversal.
+- The toolbox launch path never puts recording data into a command line. The argv is the `Exec=` of the user's own host shortcut, and container names are validated and passed after `--`.
+
+The new weaknesses all come from the toolbox and Nautilus features:
+
+| ID | Severity | Category | Title | Location |
+|---|---|---|---|---|
+| V-07 | Low | Vulnerability | `procctx.Container` reads `/proc/<pid>/root/run/.containerenv` with no FIFO, size or symlink protection: hang, memory exhaustion, read of a host file | `internal/procctx/procctx.go:102,122-124` |
+| V-08 | Low | Vulnerability | A crafted profile makes RestorePlan very expensive: no window limit, one `podman` run (up to 5 s) and one full applications scan per toolbox window | `internal/resolve/toolbox.go:91-131,186-203`; `cmd/preppyd/container.go:24`; `internal/record/load.go:34-70` |
+| P-07 | Low | Privacy | The legacy `~/.config/preppy/recording.json` can no longer be restored (schema 4 only) but is kept, with the pre-P-02 data | `internal/record/load.go:29`; `internal/daemon/recorder.go:178-181` |
+| P-08 | Low | Privacy | The private-app rule (FR-207a / F-05) is bypassed for toolbox windows: `wm_class` is not checked | `internal/record/private.go:42-58`; `normalize.go:211-219` |
+| P-09 | Low | Privacy | Over-collection for toolbox windows: full argv, cwd, env and terminals are written, but restore uses only `argv[0]` | `internal/record/normalize.go:211-219`; `internal/resolve/toolbox.go:196-199` |
+| P-10 | Low | Privacy | Nautilus locations (every tab of every window) are stored and shown in the plan without masking | `internal/record/locations.go:84-108`; `internal/resolve/resolve.go:162,171` |
+| V-09 | Info | Vulnerability | Toolbox matching and the already-open check trust what the process itself declares (`.containerenv`, `wm_class`) | `internal/restore/plan.go:170-177,195-200`; `match.go:57-82` |
+| P-11 | Info | Privacy | Retention: `forget` removes one profile; there is no "forget all"; leftover `.recording-*.tmp` files are never removed | `internal/record/profile.go:165-180`; `store.go:188-196` |
+| P-12 | Info | Privacy | `make dist` ships `SECURITY_FIXES.md` (`DIST_EXCLUDE` matches only `SECURITY_AUDIT_*.md`) | `Makefile:86` |
+
+Counts: Critical 0, High 0, Medium 0, Low 6, Info 3.
+
+---
+
+## V-07: Unsafe read of `.containerenv` in another process's root (Low, CONFIRMED)
+
+**Description.** `procctx.Container` runs `fs.ReadFile(os.DirFS("/proc"), "<pid>/root/run/.containerenv")`. The file is inside a root filesystem that the target process may control: its own mount namespace, such as a rootless podman or distrobox container, or `unshare`. Unlike `record.ReadFile` (the V-05 fix), this read:
+- has no `O_NONBLOCK`;
+- has no regular-file check;
+- has no size limit;
+- follows absolute symlinks, and resolves them against the **daemon's** root.
+
+It is called at three points:
+- at recording, for the pid of every recorded window, inside `Recorder.Stop` while `r.mu` is held (`recorder.go:111,146`);
+- at RestorePlan, for every open NORMAL window that has a `wm_class` and a pid (`plan.go:175`), including windows unrelated to the recording;
+- at RestoreRun, while matching new windows (`match.go:77`).
+
+**Reproduced.** Each case used a process in its own user and mount namespace with a tmpfs on `/run`:
+- **FIFO:** `Container()` blocks indefinitely.
+- **Symlink to `/dev/zero`:** the call never returns, and the buffer grows until memory runs out.
+- **Absolute symlink to a file that exists only on the host:** the `name=` value of the host file is returned.
+
+**Scenario.** An untrusted image runs in a rootless container and shows a window on the host display. Root in the container replaces `/run/.containerenv`. Then, while that window is open:
+- RestorePlan (`pprestore` or the GUI) hangs with `active` set, so every later restore returns `RestoreActive` until preppyd restarts. With `/dev/zero`, preppyd is killed by the OOM killer instead.
+- If the window is recorded, `ppsave stop` hangs while holding `r.mu`, and every Record* method blocks.
+
+The host-file read returns nothing to the container: the value only ends up in the user's own recording and plan.
+
+**Fix suggestion.**
+- Open the file inside the process root without leaving it: `os.OpenRoot("/proc/<pid>/root")`, or `openat2` with `RESOLVE_IN_ROOT|RESOLVE_NO_MAGICLINKS`.
+- Use `O_NONBLOCK|O_NOFOLLOW`, then `Fstat`, and require a regular file.
+- Read through `io.LimitReader` with a small limit, for example 64 KiB. Podman's file is a few hundred bytes.
+- Optionally, call it in `BuildPlan` only for windows whose `wm_class` matches a recorded toolbox window.
+
+## V-08: Cost amplification of RestorePlan from a profile file (Low, CONFIRMED in code; cost PLAUSIBLE)
+
+**Description.** `record.Load` limits the file size (4 MiB, V-05) but not the number of windows; the V-05 fix suggestion had proposed a limit of 256. For each window with a `container` field, `resolveToolbox`:
+- runs `podman container exists -- <name>`, with a 5 s timeout each;
+- walks every `applications/` directory and parses every `.desktop` file, with nothing cached between windows.
+
+All of this runs inside `Plan` while `active` is held. A toolbox window takes about 30 bytes, so a 4 MiB file can hold over 100,000 of them.
+
+**Scenario.** This is the V-02 threat model: a crafted "recipe" profile is copied into `~/.local/state/preppy/profiles/`. Restoring it, or opening its plan in the GUI, ties up the daemon for a long time and starts a very large number of podman processes. Every other caller gets `RestoreActive` meanwhile.
+
+**Fix suggestion.**
+- In `Load`, limit the number of windows (for example 256) and the length of locations and argv.
+- Within one Plan, cache `ContainerExists` and `toolboxShortcuts` per container name.
+
+## P-07: Dead legacy recording is kept (Low, CONFIRMED)
+
+**Description.** Since schema 4 (toolbox-apps FR-702, AC-702), `Load` refuses every older file (`minSchemaVersion = SchemaVersion`). The legacy file `~/.config/preppy/recording.json` is always schema 1 or 2, so it can never be restored again.
+
+It still holds exactly what the earlier rounds removed:
+- `exe`, `parents` and the terminals' `foreground` command lines;
+- monitor serials in clear text;
+- argv masked only by the pre-P-01 rules.
+
+Only two things remove it: writing the **default** profile, and `ppsave forget` of the default profile. `preppy profiles` shows it as "default … unreadable", which does not suggest it holds sensitive data.
+
+**Scenario.** A user who upgraded and now saves only named profiles keeps the old file forever, in a directory that is often synced or put in dotfiles (the original P-04 concern).
+
+**Fix suggestion.**
+- Remove the legacy file after any successful Stop, whatever the profile, or at daemon start.
+- Or have `preppy profiles` say "old format, remove with `ppsave forget`".
+
+This conflicts with AC-603d ("the old file is still there"), so the spec needs the user's decision.
+
+## P-08: The private-app rule is bypassed for toolbox windows (Low; code CONFIRMED, app ids PLAUSIBLE)
+
+**Description.** `isPrivate` checks `app_id`, `sandboxed_app_id` and `gtk_application_id` against the password-manager table, and argv for private-browser flags. For a window from a container these ids are usually `window:N` or a host shortcut id; a Qt app such as KeePassXC has no `gtk_application_id` at all. So for KeePassXC or Bitwarden run in a toolbox, the full process context is written: argv with vault and key-file paths, cwd and the allowlisted environment.
+
+The new `wm_class` field (for example `KeePassXC`) would identify these apps reliably, but `isPrivate` does not look at it.
+
+**Fix suggestion.** In `isPrivate`, also compare `w.WMClass()` (lower-cased) with the table. P-09 would also cover most of this.
+
+## P-09: Over-collection on the toolbox path (Low, CONFIRMED)
+
+**Description.** `normalize.go:211-219` writes the full `process` object for container windows. For such a window, restore reads only `Process.Argv[0]` (`toolbox.go:196-199`, to choose the shortcut) and `wm_class`/`container` (for matching). FR-705 says nothing of the recorded argv is added at launch.
+
+Still, all of this is written and never read:
+- the masked argv, which can include document paths, for example VS Code workspaces;
+- the cwd;
+- the allowlisted environment;
+- the terminals' shell cwds.
+
+**Fix suggestion.** When `p.Container != ""`, keep only `argv[0]` (or its base name), `pid` and `start_time`, and write cwd, env and terminals as null. This is a spec change (record FR-207, toolbox-apps FR-701/702), so it needs the user's approval.
+
+## P-10: Nautilus locations are not masked (Low, PLAUSIBLE)
+
+**Description.** Since extension v1.2 (`gtk_window_object_path`), every Nautilus window gets its full list of tab URIs. `attachByPath` (`locations.go:84-108`) copies them unchanged into the recording, and `resolve.go:162,171` prints them in the plan.
+
+GVfs normally keeps passwords in the keyring, so a typical URI carries only `user@host` and a path; that is why this is PLAUSIBLE. A URI with a password in the userinfo or a token in the query, such as `sftp://u:pw@h/` or `davs://h/p?token=…`, would be stored and shown as it is. A scratch copy of `redact.Argv` masks exactly these forms, but locations never go through it.
+
+**Fix suggestion.**
+- At record time, drop the password part of the userinfo and the query string from non-`file://` locations; restore does not need them.
+- At least pass the strings shown in the plan through `redact.Argv`. Do not store a masked URI itself: restore of that location would then fail.
+
+## V-09: Toolbox identity is self-declared (Info, CONFIRMED in code)
+
+**Description.** Two decisions rest on values the process controls:
+- whether a toolbox entry is "already open";
+- which new window a toolbox launch is matched to.
+
+Both use `wm_class`, which the client sets itself, and the `name=` line of `/run/.containerenv`, which whoever controls the container root sets.
+
+**Impact.** A window can make a recorded toolbox app count as already open (so it is not launched), or be placed in place of the real window. No code runs. This is the same class as matching by `app_id` (P-06).
+
+**Fix suggestion.** Document it, or take the container identity from the cgroup (`libpod-*.scope`) or from podman rather than from a file inside the container.
+
+## P-11: Retention (Info, CONFIRMED)
+
+This matches FR-607 as written, but three things are left behind:
+- `ppsave forget` with no name removes only the default profile, and there is no way to delete all profiles, the `profiles/` directory and the legacy file at once.
+- A `.recording-*.tmp` file left by a crash or SIGKILL between create and rename holds a full recording. `Profiles()` ignores it (not `.json`), and nothing ever removes it.
+- `restrictDir` tightens only the leaf directory. When a named profile is written, an existing `preppy/` directory with mode 0755 is left as it is. This exposes only file names; `profiles/` itself is 0700.
+
+**Fix suggestion.** Add `preppy save forget --all`, which removes `profiles/*.json`, the `.recording-*.tmp` files in both directories and the legacy file. Mention the named profiles in the output of `forget`. This needs spec approval.
+
+## P-12: `SECURITY_FIXES.md` is in the release tarball (Info, CONFIRMED)
+
+`DIST_EXCLUDE` (`Makefile:86`) matches only `SECURITY_AUDIT_[A-Z]+\.md`, so the tracked `SECURITY_FIXES.md` is packed into `preppy-<ver>.tar.gz` and the SRPM. It is not in the binary RPM (`%doc` is only `README.md`). It holds no secrets, only open items and test notes, but this contradicts the P-05 intent. The extension check reported the same issue as K-01, and the security check as V-10.
+
+**Fix suggestion.** Use `SECURITY_[A-Z_]+\.md` in all three Makefiles, or ship the file on purpose and say so.
+
+---
+
+## Regression check of the first audit
+
+| ID | Result | Notes |
+|---|---|---|
+| V-01 | Still fixed | Every exported method takes a `dbus.Sender` and checks it. `RestoreRun` still needs both the plan owner (sender's unique name) and the restorer's last plan id. When two callers race, both get `PlanStale`; one can never run the other's plan |
+| V-02 | Still fixed | `validDesktopID` is unchanged. The toolbox path does not use the recorded `app_id` as a path. Profile names: `a\n`, `../x`, `a/b`, NUL, upper case and full-width digits were all refused |
+| V-03 | Still fixed | Every new daemon string goes through `clean()`. Profile names are printed as they are, but only after `ValidProfile`. See also G-05 in the GUI report: U+2028/U+2029 are not escaped |
+| V-04 | Still fixed (marking) | The new Nautilus path warns for every non-`file://` location |
+| V-05 | Still fixed for recordings and profiles | `readProfile` adds `Stat` plus a regular-file check. The new `.containerenv` read is not covered: V-07 |
+| V-06 | Unchanged (decided) | — |
+| P-01 | Still effective | `internal/redact` is unchanged. Toolbox argv goes through the same `procctx.Read`. Gap: locations, P-10 |
+| P-02 | Still effective for host windows | Toolbox windows: P-09 |
+| P-03 | Still fixed | `ListProfiles` is behind the caller check |
+| P-04 | Still fixed | Profiles: `$XDG_STATE_HOME/preppy/profiles/<name>.json`, written atomically with mode 0600. Remaining issues: P-07, P-11 |
+| P-05 | Still fixed | Exception: P-12 |
+| P-06 | Still partly fixed | `Container` is read before the `starttime` re-check |
+| I-01 | Not re-run | govulncheck is not installed. The CI job still runs it |
+| F-03, F-04 | Still fixed | `shellclient` changed only its import path. `MaxWorkspace` is unchanged |
+| F-05 | Partly | Bypassed for toolbox windows: P-08 |
+| F-07 | Still fixed | Serials are hashed for every profile (`recorder.go:173`) |
+| F-12 | Still fixed, as specified | `wm_class` is written only when `container` is set |
+
+## Checked, nothing found (second audit)
+
+- **Toolbox argv injection.** No recording data goes into a command line. `validContainerName` requires an alphanumeric first character; `-rm`, a space, a newline, `/`, `..` and `é` were all refused. `podman container exists -- name` runs without a shell, and podman is found with `LookPath`.
+- **Exec quote parsing.** Unclosed quotes and a trailing `\` are errors. A field code inside a quoted or concatenated word expands to nothing, which is stricter than GLib.
+- **Profile files: symlinks and TOCTOU.**
+  - Writes use `CreateTemp` and then `rename`, which replaces a symlink instead of following it.
+  - `ForgetProfile` removes a link, not its target.
+  - A FIFO or `/dev/zero` placed in `profiles/` is skipped.
+- **D-Bus input.** The profile string is validated before `enter()` and before any file access. `ProfileNameError` truncates its output (`%.80q`).
+- **Caller pid (FR-609).** `ParentPIDs` reads only `stat`, with a cap and cycle detection. Nothing is stored or returned.
+- **Nautilus launch.** The bus name and path are fixed, and the locations are passed as an `as` argument.
+- **`.containerenv` content.** Only the `name=` line is kept, and no container environment is collected.
+- **`gtk_window_object_path`.** It is used for matching and is not written to the recording.
+- **Logging.** There are no `log`/`slog` calls. `podman` runs with null stdio.
+- **Packaging.**
+  - Modes: binaries 0755, data files 0644.
+  - No setuid files.
+  - `%post` only prints a notice.
+  - `%check` runs offline.
+  - The shipped daemon is built without the `devtools` tag.

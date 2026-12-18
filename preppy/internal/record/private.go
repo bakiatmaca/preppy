@@ -38,9 +38,11 @@ var privateArgs = []string{
 }
 
 // isPrivate reports whether the process context of w (process p) must not
-// be recorded.
+// be recorded. wm_class is compared too: a window from a toolbox container
+// often has no application id of its own ("window:N"), and a Qt application
+// such as KeePassXC has no gtk_application_id (security audit P-08).
 func isPrivate(w extproto.Window, p procctx.Process) bool {
-	for _, id := range []func() (string, bool){w.AppID, w.SandboxedAppID, w.GtkApplicationID} {
+	for _, id := range []func() (string, bool){w.AppID, w.SandboxedAppID, w.GtkApplicationID, w.WMClass} {
 		if s, ok := id(); ok {
 			s = strings.ToLower(strings.TrimSuffix(s, ".desktop"))
 			if slices.Contains(privateApps, s) {

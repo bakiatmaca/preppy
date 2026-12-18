@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Launcher of the preppy GUI (specs/gui FR-815); make install fills in the path.
+exec gjs -m '@PKGDATADIR@/src/main.js' "$@"

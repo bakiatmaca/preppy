@@ -5,10 +5,11 @@ package restore
 import "github.com/bakiatmaca/preppy/preppy/internal/extproto"
 
 // countsAsOpen reports whether w makes its application "already open"
-// (FR-310): a NORMAL window that is not transient for another one.
+// (FR-310): a NORMAL window that is not transient for another one and is not
+// a window of the preppy GUI (specs/gui FR-813).
 func countsAsOpen(w extproto.Window) bool {
 	_, transient := w.TransientFor()
-	return w.WindowType == extproto.WindowTypeNormal && !transient
+	return w.WindowType == extproto.WindowTypeNormal && !transient && !w.PreppyGUI()
 }
 
 // CallerWindow is the id of the window in which the restore was asked for

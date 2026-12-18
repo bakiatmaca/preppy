@@ -60,3 +60,12 @@ func TestPlanCaller(t *testing.T) {
 		t.Errorf("another window is open: %s", a)
 	}
 }
+
+// specs/gui FR-813, AC-813: an open window of the preppy GUI never counts as
+// open, by either id.
+func TestCountsAsOpenGUI(t *testing.T) {
+	ws := openWindows(t, "io.github.bakiatmaca.Preppy.Gui.desktop", "org.gnome.TextEditor.desktop")
+	if countsAsOpen(ws[0]) || !countsAsOpen(ws[1]) {
+		t.Errorf("countsAsOpen = %v, %v; want false, true", countsAsOpen(ws[0]), countsAsOpen(ws[1]))
+	}
+}

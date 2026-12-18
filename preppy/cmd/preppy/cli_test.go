@@ -188,3 +188,21 @@ func TestForget(t *testing.T) {
 		t.Errorf("second forget: code %d out %q", code, o.String())
 	}
 }
+
+// AC-220 (CLI): ppsave cancel calls RecordCancel and prints the result;
+// NoRecording exits 14; a daemon older than 1.6 exits 7 without a call.
+func TestSaveCancel(t *testing.T) {
+	s := &fakeSession{minor: 6}
+	code, out, errOut := runCLI([]string{"ppsave", "cancel"}, s, nil)
+	if code != 0 || out != "Recording discarded.\n" || errOut != "" || strings.Join(s.calls, ",") != "RecordCancel" {
+		t.Errorf("code %d out %q err %q calls %q", code, out, errOut, s.calls)
+	}
+	s = &fakeSession{minor: 6, err: dbus.Error{Name: service.ErrorPrefix + "NoRecording", Body: []any{""}}}
+	if code, out, errOut := runCLI([]string{"preppy", "save", "cancel"}, s, nil); code != 14 || out != "" || !strings.Contains(errOut, "No open recording") {
+		t.Errorf("no recording: code %d out %q err %q", code, out, errOut)
+	}
+	s = &fakeSession{minor: 5}
+	if code, _, errOut := runCLI([]string{"ppsave", "cancel"}, s, nil); code != 7 || len(s.calls) != 0 || !strings.Contains(errOut, "1.6") {
+		t.Errorf("1.5 daemon: code %d calls %q err %q", code, s.calls, errOut)
+	}
+}

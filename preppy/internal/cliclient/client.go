@@ -111,6 +111,28 @@ type StopResult struct {
 	Warnings []string
 }
 
+// MinCancelMinor is the oldest io.github.bakiatmaca.Preppy1 minor version
+// with RecordCancel (docs/protocol.md §4: v1.6; specs/record FR-220).
+const MinCancelMinor uint32 = 6
+
+// RequireCancel is DaemonIncompatible when the daemon's minor version has no
+// RecordCancel.
+func RequireCancel(minor uint32) extproto.Result {
+	if minor < MinCancelMinor {
+		return extproto.DaemonIncompatible(fmt.Sprintf("preppyd interface version 1.%d, cancel needs 1.%d", minor, MinCancelMinor))
+	}
+	return extproto.Result{}
+}
+
+// RecordCancel calls Cancel (specs/record FR-220).
+func RecordCancel(ctx context.Context, c bus.Caller) extproto.Result {
+	_, err := c.Call(ctx, service.BusName, service.Path, service.Interface+".RecordCancel", 0)
+	if err != nil {
+		return callResult(err)
+	}
+	return extproto.Result{}
+}
+
 // RecordStart calls Start (specs/record FR-201).
 func RecordStart(ctx context.Context, c bus.Caller) extproto.Result {
 	_, err := c.Call(ctx, service.BusName, service.Path, service.Interface+".RecordStart", 0)
