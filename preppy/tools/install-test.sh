@@ -19,7 +19,7 @@ set -uo pipefail
 
 P=$(cd "$(dirname "$0")/.." && pwd)
 E=${EXT_REPO:-$(cd "$P/../preppy-shell-extension" && pwd)}
-VERSION=0.2.0
+VERSION=0.3.0
 UUID=preppy@bakiatmaca.github.io
 
 T=$(mktemp -d -t preppy-install-test.XXXXXX)

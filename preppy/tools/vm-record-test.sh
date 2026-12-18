@@ -16,7 +16,7 @@
 #                 windows), preppy, ppsave -> preppy
 #   rec/config    XDG_CONFIG_HOME (the old recording place; nothing is written here)
 #   rec/state     XDG_STATE_HOME: recording.json is written here, never to ~/.local/state
-#   rec/docs      the folder Files opens (FR-218)
+#   rec/docs, rec/docs2   the folders of the two Files windows (FR-218)
 #   data/, runtime/   XDG_DATA_HOME and XDG_RUNTIME_DIR (0700) of the nested session
 # All of them are deleted after the run (FUSE mounts unmounted first).
 #
@@ -26,10 +26,12 @@
 #   3. ppsave stop without a recording           -> exit 14 (NoRecording, AC-203)
 #   4. ppsave start                              -> exit 0
 #      ppsave start again                        -> exit 13 (RecordingActive, AC-202)
-#   5. open Text Editor, Files (rec/docs), Ptyxis (--new-window -d /tmp), one at a time
-#   6. ppsave stop                               -> exit 0; recording.json checked:
-#      3 windows in that order, schema 1, Nautilus location = rec/docs (FR-218, first live
-#      check of OpenWindowsWithLocations), a terminal with cwd /tmp (FR-217), the editor's
+#   5. open Text Editor, Files (rec/docs), Files (rec/docs2), Ptyxis (--new-window -d /tmp),
+#      one at a time
+#   6. ppsave stop                               -> exit 0, no Files match warning;
+#      recording.json checked: 4 windows in that order, schema 4, each Files window with its
+#      own folder (FR-218: extension 1.2 gtk_window_object_path matched to
+#      OpenWindowsWithLocations), a terminal with cwd /tmp (FR-217), the editor's
 #      process context (FR-207). FR-217 is SKIPped (not passed) when Ptyxis starts no
 #      shell: in the headless shell its terminal gets no size and never spawns one
 #      (observed 2026-12-14); FR-217 is then verified in a real session.
@@ -117,7 +119,7 @@ cleanup() {
     rm -rf "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR" "$REC"
 }
 rm -rf "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
-mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions/$UUID" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$REC/docs"
+mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions/$UUID" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$REC/docs" "$REC/docs2"
 mkdir -m 0700 "$XDG_RUNTIME_DIR"
 cp "$REC"/ext/* "$XDG_DATA_HOME/gnome-shell/extensions/$UUID/"
 
@@ -176,8 +178,11 @@ PREPPY_NESTED=$STAMP dbus-run-session -- bash -c '
     check "Text Editor window" wait_windows $((base + 1))
     nautilus --new-window "$REC/docs" >>"$LOG" 2>&1 & PIDS+=($!)
     check "Files window" wait_windows $((base + 2))
+    nautilus --new-window "$REC/docs2" >>"$LOG" 2>&1 & PIDS+=($!)
+    check "second Files window" wait_windows $((base + 3))
+    sleep 2  # Files reports its location (FR-218) only once the folder is loaded
     ptyxis --new-window -d /tmp >>"$LOG" 2>&1 & PIDS+=($!)
-    check "Ptyxis window" wait_windows $((base + 3))
+    check "Ptyxis window" wait_windows $((base + 4))
     # FR-217 needs the shell under Ptyxis: wait until a descendant has a tty, and log the
     # tree either way (diagnosis if it never comes).
     tree() {  # tree <pid> <indent>: pid, tty_nr (field 7), comm of each descendant
@@ -195,12 +200,13 @@ PREPPY_NESTED=$STAMP dbus-run-session -- bash -c '
     HAS_SHELL=no; tree "$PT" "" | grep -qv "tty_nr=0 " && HAS_SHELL=yes
 
     run 0 "$BIN/ppsave" stop
+    ! grep -q "could not be matched" "$REC/out"; check "FR-218 no Files match warning" [ $? -eq 0 ]
     F=$XDG_STATE_HOME/preppy/recording.json
     check "recording.json exists" [ -f "$F" ]
     echo "--- recording.json" | tee -a "$LOG"; cat "$F" >>"$LOG"
-    python3 -I - "$F" "$REC/docs" "$HAS_SHELL" <<"PY" 2>&1 | tee -a "$LOG"
+    python3 -I - "$F" "$REC/docs" "$REC/docs2" "$HAS_SHELL" <<"PY" 2>&1 | tee -a "$LOG"
 import json, sys
-f, docs, has_shell = sys.argv[1], sys.argv[2], sys.argv[3] == "yes"
+f, docs, docs2, has_shell = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == "yes"
 d = json.load(open(f))
 fails = []
 def check(desc, cond):
@@ -208,21 +214,25 @@ def check(desc, cond):
     if not cond: fails.append(desc)
 w = d["windows"]
 apps = [x["app_id"] for x in w]
-check("schema_version 3", d["schema_version"] == 3)
-check("3 windows in opening order: %s" % apps,
-      apps == ["org.gnome.TextEditor.desktop", "org.gnome.Nautilus.desktop", "org.gnome.Ptyxis.desktop"])
-check("order 1..3 by stable_sequence", [x["order"] for x in w] == [1, 2, 3] and
+check("schema_version 4", d["schema_version"] == 4)
+check("4 windows in opening order: %s" % apps,
+      apps == ["org.gnome.TextEditor.desktop", "org.gnome.Nautilus.desktop", "org.gnome.Nautilus.desktop",
+               "org.gnome.Ptyxis.desktop"])
+check("order 1..4 by stable_sequence", [x["order"] for x in w] == [1, 2, 3, 4] and
       [x["stable_sequence"] for x in w] == sorted(x["stable_sequence"] for x in w))
 ed = next((x for x in w if x["app_id"] == "org.gnome.TextEditor.desktop"), {})
 check("editor process argv: %s" % (ed.get("process") or {}).get("argv"),
       ((ed.get("process") or {}).get("argv") or [""])[0].endswith("gnome-text-editor"))
-check("schema 3: no exe, parents, wm_class (P-02, F-12)",
-      "exe" not in (ed.get("process") or {}) and "parents" not in (ed.get("process") or {}) and "wm_class" not in ed)
+check("no exe, parents (P-02); host window: wm_class and container null (F-12, toolbox-apps FR-702)",
+      "exe" not in (ed.get("process") or {}) and "parents" not in (ed.get("process") or {}) and
+      ed.get("wm_class", "absent") is None and ed.get("container", "absent") is None)
 check("F-07: monitor serials hashed: %s" % [m["serial"] for m in d["monitors"] or []],
       all(m["serial"] == "" or m["serial"].startswith("h1:") for m in d["monitors"] or []))
-na = next((x for x in w if x["app_id"] == "org.gnome.Nautilus.desktop"), {})
-check("FR-218 Nautilus locations %s (ambiguous %s)" % (na.get("locations"), na.get("locations_ambiguous")),
-      na.get("locations") == ["file://" + docs])
+na = [x for x in w if x["app_id"] == "org.gnome.Nautilus.desktop"]
+check("FR-218 Nautilus locations per window %s (ambiguous %s)" % ([x.get("locations") for x in na],
+      [x.get("locations_ambiguous") for x in na]),
+      [x.get("locations") for x in na] == [["file://" + docs], ["file://" + docs2]] and
+      not any(x.get("locations_ambiguous") for x in na))
 pt = next((x for x in w if x["app_id"] == "org.gnome.Ptyxis.desktop"), {})
 terms = ((pt.get("process") or {}).get("terminals") or [])
 if has_shell:

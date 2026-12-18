@@ -1,0 +1,6 @@
+{
+    "uuid": "preppy-probe@local",
+    "name": "Preppy Probe",
+    "description": "Disposable spike (07): logs the GTK D-Bus object paths of every window.",
+    "shell-version": ["51"]
+}

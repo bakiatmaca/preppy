@@ -29,11 +29,7 @@ type Result struct {
 
 // NewResult is the result of e before it runs: its order and AppID.
 func NewResult(e Entry) Result {
-	r := Result{Order: e.Window.Order}
-	if e.Window.AppID != nil {
-		r.AppID = *e.Window.AppID
-	}
-	return r
+	return Result{Order: e.Window.Order, AppID: e.AppID()}
 }
 
 // ResultRecords turns results into docs/protocol.md §3.2 result records.

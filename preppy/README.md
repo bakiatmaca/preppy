@@ -15,7 +15,7 @@ Requires GNOME Shell 51 on Wayland.
 ### Fedora package
 
 ```sh
-sudo dnf install ./preppy-0.2.0-1.fc45.x86_64.rpm
+sudo dnf install ./preppy-0.3.0-2.fc45.x86_64.rpm
 ```
 
 The package contains the daemon, the client and the extension. To build it,
@@ -126,17 +126,54 @@ skips it). `pprestore --yes` asks nothing: with several profiles it restores
 `default`. preppy closes no windows: close them yourself before you restore
 another profile in the same session.
 
+### Applications in toolbox containers
+
+A window whose application runs inside a toolbox container is restored in
+the same container. preppy starts it with your own shortcut for it: a
+`.desktop` file in `~/.local/share/applications/` whose `Exec` runs the
+program with `toolbox run` and names the container:
+
+```ini
+[Desktop Entry]
+Name=Visual Studio Code (dev-vscode)
+Type=Application
+Exec=toolbox run --container dev-vscode -- code
+```
+
+Keep one shortcut per container and application. preppy picks the shortcut
+whose container is the window's container and whose program has the name of
+the program that ran; if the names differ (`google-chrome` starts
+`chrome`), add `StartupWMClass=` with the window's class; if the container has
+only one shortcut, that one is used. Without a shortcut, or when the
+container was removed, the window is skipped and the plan says why. A stopped
+container is started by `toolbox run`. The same application open in several
+containers is restored to each container. Documents are not reopened on
+this path.
+
+A single-instance application (VS Code) opens a second window of the same
+container only through a `new-window` action in the shortcut:
+
+```ini
+Actions=new-window;
+
+[Desktop Action new-window]
+Exec=toolbox run --container dev-vscode -- code --new-window
+```
+
+Only toolbox is supported; distrobox and plain podman containers are not.
+
 ### Stored data
 
 The profile `default` is stored in `~/.local/state/preppy/recording.json`
-(`$XDG_STATE_HOME/preppy/` when set; recordings made before version 3 of the
-file format are read from `~/.config/preppy/` and moved by the next
-`ppsave stop` without a name), the others in `profiles/<name>.json` in the same
-directory. Remove them with `ppsave forget [<name>]`.
+(`$XDG_STATE_HOME/preppy/` when set), the others in `profiles/<name>.json` in
+the same directory. Remove them with `ppsave forget [<name>]`. Recordings made
+by preppy before version 4 of the file format cannot be restored: record them
+again with `ppsave start` and `ppsave stop`.
 
 The recording keeps what restore needs: application ids, window places, the
 masked command lines and working directories of the recorded windows, and the
-working directories of terminal shells. It does not keep window titles, the
+working directories of terminal shells; for a window in a toolbox container
+also the container name and the window class. It does not keep window titles, the
 commands running in terminals, or the process context of password managers
 and private browser windows. Monitor serial numbers are stored as a keyed
 hash. Secrets that look like passwords or tokens on a command line are

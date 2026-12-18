@@ -149,7 +149,10 @@ func (r *Recorder) Stop(profile string) (StopResult, extproto.Result) {
 		if warn != "" {
 			warnings = append(warnings, warn)
 		}
-		recording.AttachLocations(&rec, end.Windows, locs)
+		recording.AttachLocations(&rec, end.Windows, end.Version, locs)
+		if w := recording.UnmatchedLocationsWarning(recording.UnmatchedLocations(rec)); w != "" {
+			warnings = append(warnings, w)
+		}
 	}
 
 	recording.HashSerials(&rec, r.deps.SerialKey)

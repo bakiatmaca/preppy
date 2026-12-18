@@ -5,6 +5,7 @@ package resolve
 import (
 	"io/fs"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -220,17 +221,35 @@ func TestResolveLookup(t *testing.T) {
 	}
 }
 
-// record FR-218: Nautilus with locations → ShowFolders; without → its
-// normal start (D-Bus).
+// record FR-218, FR-302a: Nautilus with locations → nautilus on its own
+// bus name (org.gtk.Application.Open), command names the first location and
+// the tab count; without → its normal start (D-Bus) and a warning.
 func TestResolveNautilus(t *testing.T) {
 	w := win("org.gnome.Nautilus.desktop")
 	w.Locations = []string{"file:///home/u/src", "file:///tmp"}
 	l := Resolve(w, newWorld().Env())
-	if l.Method != MethodNautilus || !reflect.DeepEqual(l.Locations, w.Locations) || !strings.Contains(l.Command, "file:///tmp") {
+	if l.Method != MethodNautilus || !reflect.DeepEqual(l.Locations, w.Locations) || l.Command != "Files: file:///home/u/src (+1 tab)" ||
+		l.BusName != "org.gnome.Nautilus" || l.ObjectPath != "/org/gnome/Nautilus" || len(l.Warnings) != 0 {
 		t.Errorf("Resolve = %+v", l)
 	}
-	if l := Resolve(win("org.gnome.Nautilus.desktop"), newWorld().Env()); l.Method != MethodDBus {
-		t.Errorf("no locations: %+v", l)
+	w.Locations = []string{"file:///a", "file:///b", "file:///c"}
+	if l := Resolve(w, newWorld().Env()); l.Command != "Files: file:///a (+2 tabs)" {
+		t.Errorf("3 tabs: command %q", l.Command)
+	}
+	w.Locations = []string{"file:///a"}
+	if l := Resolve(w, newWorld().Env()); l.Command != "Files: file:///a" {
+		t.Errorf("1 tab: command %q", l.Command)
+	}
+	for _, amb := range []bool{false, true} {
+		nw := win("org.gnome.Nautilus.desktop")
+		nw.LocationsAmbiguous = amb
+		l := Resolve(nw, newWorld().Env())
+		if l.Method != MethodDBus || !reflect.DeepEqual(l.Warnings, []string{NautilusNoLocation}) {
+			t.Errorf("no locations (ambiguous %v): %+v", amb, l)
+		}
+	}
+	if l := Resolve(win("org.gnome.TextEditor.desktop"), newWorld().Env()); slices.Contains(l.Warnings, NautilusNoLocation) {
+		t.Errorf("other app got the Files warning: %q", l.Warnings)
 	}
 }
 

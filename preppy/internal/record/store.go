@@ -19,8 +19,10 @@ import (
 // reader that does not know a version refuses the file (restore FR-301).
 // 1: first format. 2: monitors carry "logical" (FR-219). 3: no wm_class,
 // exe, comm, cgroup_unit, tty, tpgid, parents or terminal foreground; monitor
-// serials are keyed hashes (security audit P-02, F-07, F-12).
-const SchemaVersion = 3
+// serials are keyed hashes (security audit P-02, F-07, F-12). 4: windows
+// carry container, and wm_class only when container is set
+// (specs/toolbox-apps FR-701, FR-702).
+const SchemaVersion = 4
 
 // FileName is the recording file in the preppy state directory.
 const FileName = "recording.json"

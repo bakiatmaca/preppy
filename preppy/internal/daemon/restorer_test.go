@@ -48,6 +48,7 @@ type fwin struct {
 	stuck      bool // placement is ignored (position does not hold)
 	notApplied []string
 	pid        uint32
+	wmClass    string
 }
 
 type world struct {
@@ -101,7 +102,7 @@ func (w *world) GetWindows(context.Context) (extproto.ShellID, []map[string]dbus
 			"id": dbus.MakeVariant(f.id), "stable_sequence": dbus.MakeVariant(f.seq),
 			"pid": dbus.MakeVariant(f.pid), "app_id": dbus.MakeVariant(f.appID),
 			"gtk_application_id": dbus.MakeVariant(""), "sandboxed_app_id": dbus.MakeVariant(""),
-			"wm_class": dbus.MakeVariant(""), "window_type": dbus.MakeVariant(typ),
+			"wm_class": dbus.MakeVariant(f.wmClass), "window_type": dbus.MakeVariant(typ),
 			"transient_for": dbus.MakeVariant(""), "client_type": dbus.MakeVariant("WAYLAND"),
 			"frame_rect": dbus.MakeVariantWithSignature([]any{f.rect.X, f.rect.Y, f.rect.W, f.rect.H}, dbus.ParseSignatureMust("(iiii)")),
 			"monitor":    dbus.MakeVariantWithSignature([]any{f.mon, "", "", ""}, dbus.ParseSignatureMust("(ssss)")),
@@ -883,6 +884,69 @@ func TestRestoreFromTerminal(t *testing.T) {
 	for _, l := range e.world.log {
 		if strings.HasSuffix(l, " "+caller.id) {
 			t.Errorf("the calling window was touched: %s", l)
+		}
+	}
+}
+
+// AC-707 (unit, toolbox-apps FR-707): VS Code recorded in two toolbox
+// containers. Each launch's window is found by wm_class and the container of
+// its pid, whatever its temporary app_id; a VS Code window of the other
+// container that opens meanwhile is neither matched nor placed.
+func TestRestoreToolbox(t *testing.T) {
+	const vscode = "com.microsoft.VSCode"
+	e := newRestEnv(t)
+	pids := map[string]uint32{"dev-vscode": 41, "other": 51}
+	e.r.deps.Resolve = func(w recording.Window) resolve.Launch {
+		return resolve.Launch{Method: resolve.MethodExec, DesktopID: "code-" + *w.Container + ".desktop",
+			Container: *w.Container, Argv: []string{"toolbox", "run", "-c", *w.Container, "code"}, Command: "toolbox"}
+	}
+	e.r.deps.ContainerOf = func(pid uint32) string {
+		for c, p := range pids {
+			if p == pid {
+				return c
+			}
+		}
+		return ""
+	}
+	var decoy *fwin
+	e.r.deps.Launcher = launcherFunc(func(_ context.Context, l resolve.Launch) (string, error) {
+		if decoy == nil {
+			// The user's other VS Code opens a window first.
+			decoy = e.world.add("window:90")
+			decoy.wmClass, decoy.pid = vscode, pids["other"]
+			decoy.appearAt = e.clock.t.Add(100 * time.Millisecond)
+		}
+		f := e.world.add("window:91")
+		f.wmClass, f.pid = vscode, pids[l.Container]
+		f.appearAt = e.clock.t.Add(500 * time.Millisecond)
+		return "", nil
+	})
+	dev, other := "dev-vscode", "other"
+	a := rw(1, "window:4", "Virtual-1", 10, 20, 0)
+	a.Container, a.WMClass = &dev, new(string)
+	*a.WMClass = vscode
+	b := rw(2, "code-dev-toolbox.desktop", "Virtual-2", 50, 60, 1)
+	b.Container, b.WMClass = &other, new(string)
+	*b.WMClass = vscode
+	e.write(t, a, b)
+	rs, warns := e.planAndRun(t)
+	if got, want := statuses(rs), []string{"placed", "placed"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("statuses %v, want %v (%+v) warnings %q", got, want, rs, warns)
+	}
+	for _, f := range e.world.wins {
+		switch {
+		case f == decoy:
+			if _, placed := e.world.placed[f.id]; placed {
+				t.Errorf("the other container's window %s was placed", f.id)
+			}
+		case f.pid == pids["dev-vscode"]:
+			if f.mon != "Virtual-1" || f.rect != (extproto.Rect{X: 10, Y: 20, W: 800, H: 600}) {
+				t.Errorf("dev-vscode window: %s %+v", f.mon, f.rect)
+			}
+		case f.pid == pids["other"]:
+			if f.mon != "Virtual-2" || f.rect != (extproto.Rect{X: 1330, Y: 60, W: 800, H: 600}) {
+				t.Errorf("other window: %s %+v", f.mon, f.rect)
+			}
 		}
 	}
 }

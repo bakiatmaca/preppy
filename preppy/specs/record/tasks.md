@@ -118,6 +118,13 @@
 - **Depends on:** T-207
 - **Verification:** CHECK `&& go test ./internal/display/ ./internal/record/`
 
+#### T-215 · Nautilus locations with several windows (extension 1.2) — ✅ done (2026-12-18)
+- **Trigger:** a user test on the VM: three recorded Files windows were all "match ambiguous" and reopened at the home folder. Spike 07 (`preppy-spikes/spikes/07-nautilus-windows/RESULT.md`): `get_gtk_window_object_path()` is the `OpenWindowsWithLocations` key. FR-218, protocol.md §2.3/§4 changed with the user's approval (2026-12-18).
+- **Files:** `docs/protocol.md` (§2.3 `gtk_window_object_path`, §4 v1.2, §6); `internal/extproto/windows.go` (+ test): rows per minor (1 = 0, 2 = 0 + `gtk_window_object_path`), `MinWindowObjectPathMinor`, `GtkWindowObjectPath()`; `internal/record/locations.go` (+ test): `AttachLocations(…, minor, …)` matches by path from 1.2, the old rule below; `UnmatchedLocations`, `UnmatchedLocationsWarning`; `internal/daemon/recorder.go` (+ test): the Stop warning. **E:** `extension.js` (`VERSION` 2, the key), `tests/check-windows.js`, `tests/interface.sh`, `tests/caller-exit.sh`. `tools/vm-record-test.sh`: two Files windows.
+- **Covers:** FR-218; AC-218c, AC-218d (AC-218a/b unchanged).
+- **Depends on:** T-213
+- **Verification:** CHECK `&& go test ./...` ✅; E: `SCENARIO=tests/interface.sh tools/nested-test.sh`, `SCENARIO=tests/get-windows.sh …`, `SCENARIO=tests/caller-exit.sh …`, `tools/unit-test.sh` ✅ (2026-12-18); `tools/vm-record-test.sh` RESULT: PASS (2026-12-18: two Files windows, each with its own folder, no warning).
+
 ## To list when done
 
 - Decisions that are hard to change after the lock: the `recording.json` schema (`schema_version` 1), the CLI method signatures, the exit codes.

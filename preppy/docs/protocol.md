@@ -43,7 +43,8 @@
     org.gnome.Shell.Extensions.Preppy1
     Published by the Preppy GNOME Shell extension on gnome-shell's own session
     connection (destination org.gnome.Shell). No signals. GetWindows reads;
-    PlaceWindow (v1.1) changes one window.
+    PlaceWindow (v1.1) changes one window. v1.2 (Version 2) adds the
+    gtk_window_object_path key to the GetWindows record.
     Callers other than preppyd get org.freedesktop.DBus.Error.AccessDenied on
     every method. The Version property is readable by anyone.
   -->
@@ -136,6 +137,7 @@ Rules:
 | Extension `Version` (minor version) | Mandatory keys |
 |---|---|
 | `0` (v1.0) | `id`, `stable_sequence`, `pid`, `app_id`, `gtk_application_id`, `sandboxed_app_id`, `wm_class`, `window_type`, `transient_for`, `client_type`, `frame_rect`, `monitor`, `workspace`, `on_all_workspaces`, `maximize_flags`, `fullscreen`, `minimized`, `above`, `stacking_index`, `has_focus` (20 keys) |
+| `2` (v1.2) | the keys of `0` + `gtk_window_object_path` (21 keys; added 2026-12-18 with the user's approval, record FR-218) |
 
 - If minor version `N` adds a key, that key becomes mandatory for extensions with `Version ≥ N`. It is written as a new row of this table. The keys of earlier rows stay mandatory in every later version (removing a key is an incompatible change; §4).
 - The daemon picks the mandatory list by the `Version` it read in the same Start/Stop step. If `Version` is higher than the highest minor version the daemon knows, the daemon uses the highest row it knows.
@@ -156,8 +158,9 @@ Rules:
 | `pid` | `u` | `win.get_pid()` | Client process | `0`: mutter returns 0 when it does not know the client pid (`window.c` L7228-L7236) |
 | `app_id` | `s` | `Shell.WindowTracker.get_default().get_window_app(win)?.get_id()` | `.desktop` id. A value prefixed with `window:<N>` is temporary | `""`: with no tracker entry the app is NULL (`shell-window-tracker.c` L702-L712) |
 | `gtk_application_id` | `s` | `win.get_gtk_application_id()` | | `""` (null on a Nautilus dialog; Spike 03b) |
+| `gtk_window_object_path` (v1.2) | `s` | `win.get_gtk_window_object_path()` | D-Bus object path of the GTK application window, e.g. `/org/gnome/Nautilus/window/1`. The same string as the key of Nautilus' `OpenWindowsWithLocations` (Spike 07, Nautilus 51.2, Wayland). Used only to match Nautilus windows to their locations (record FR-218); not written to the recording | `""`: not a `GtkApplicationWindow`, or the client did not send it |
 | `sandboxed_app_id` | `s` | `win.get_sandboxed_app_id()` | | `""` |
-| `wm_class` | `s` | `win.get_wm_class()` | For diagnosis only; never used as an identity | `""` |
+| `wm_class` | `s` | `win.get_wm_class()` | For diagnosis, and, for a window whose process runs in a toolbox container, together with the container name to match the restored window (specs/toolbox-apps FR-707; changed 2026-12-18 with the user's approval). Never the identity alone | `""` |
 | `window_type` | `s` | `win.get_window_type()` → `MetaWindowType` name without the `META_WINDOW_` prefix | `"NORMAL"`, `"DESKTOP"`, `"DOCK"`, `"DIALOG"`, `"MODAL_DIALOG"`, `"TOOLBAR"`, `"MENU"`, `"UTILITY"`, `"SPLASHSCREEN"`, `"DROPDOWN_MENU"`, `"POPUP_MENU"`, `"TOOLTIP"`, `"NOTIFICATION"`, `"COMBO"`, `"DND"`, `"OVERRIDE_OTHER"` (`window.h` L47-L67) | Cannot be absent. The daemon counts an unknown value as not NORMAL |
 | `transient_for` | `s` | `win.get_transient_for()?.get_id()` | `id` of the parent window | `""`: no valid `id` is empty |
 | `client_type` | `s` | `win.get_client_type()` | `"WAYLAND"` or `"X11"` (`window.h` L74-L78) | Cannot be absent |
@@ -359,7 +362,7 @@ Record rules are as in §2.3: all keys are mandatory, types are fixed, the "abse
 | Key | Type | Value | "Absent" |
 |---|---|---|---|
 | `order` | `u` | `order` in the recording (from 1) | — |
-| `app_id` | `s` | AppID in the recording | `""` |
+| `app_id` | `s` | AppID in the recording; for a window on the toolbox path (a recorded `container`), the id of the `.desktop` shortcut chosen for it (toolbox-apps FR-705; changed 2026-12-18 with the user's approval) | `""` |
 | `action` | `s` | `launch`, `skip` (FR-302), `already_open` (FR-310) | — |
 | `method` | `s` | `dbus`, `exec`, `terminal`, `nautilus` | `""` (`action` ≠ `launch`) |
 | `command` | `s` | For display: the `Exec=` line with field codes expanded (documents included), secrets masked; for D-Bus activation the application name (documents included for `Open`); for a terminal the cwd; for Nautilus the location | `""` |
@@ -379,7 +382,7 @@ Record rules are as in §2.3: all keys are mandatory, types are fixed, the "abse
 
 ## 4. Versioning rules (FR-103, FR-108, FR-110)
 
-- The **major version** is in the interface name (`…Preppy1`). The **minor version** is in the `Version` property. Extension interface v1.0 has `Version` = `0`, v1.1 has `1` (`PlaceWindow` added). CLI interface v1.0 has `0`, v1.1 has `1` (`RecordStart`, `RecordStop` added), v1.2 has `2` (`RestorePlan`, `RestoreRun` added), v1.3 has `3` (`documents` added to the plan record), v1.4 has `4` (`RecordStopProfile`, `RestorePlanProfile` added).
+- The **major version** is in the interface name (`…Preppy1`). The **minor version** is in the `Version` property. Extension interface v1.0 has `Version` = `0`, v1.1 has `1` (`PlaceWindow` added), v1.2 has `2` (`gtk_window_object_path` added to the window record). CLI interface v1.0 has `0`, v1.1 has `1` (`RecordStart`, `RecordStop` added), v1.2 has `2` (`RestorePlan`, `RestoreRun` added), v1.3 has `3` (`documents` added to the plan record), v1.4 has `4` (`RecordStopProfile`, `RestorePlanProfile` added).
 - A **compatible change** bumps `Version` by one:
   - adding a new method or property;
   - adding a new key to the window record. An old daemon ignores keys it does not know.
@@ -543,6 +546,7 @@ Access over SSH works; the unknown uuid (not installed) and `INACTIVE` (disabled
 | open-documents FR-502, FR-504 (CLI 1.3: `documents` in the plan record) | §3.2, §4 | Implemented; verified on the bus (open-documents T-507) and in the nested shell (open-documents T-508) |
 | profiles FR-601…FR-609 (CLI 1.4: `RecordStopProfile`, `RestorePlanProfile`, result 21) | §3.1, §3.2, §3.3, §4, §5.2 | Implemented; verified on the bus (profiles T-608) and in a real session (profiles T-609) |
 | restore FR-306, FR-308 (extension 1.1: `PlaceWindow`) | §2.1, §2.6, §4, §5.1 | Implemented (restore T-302); verified in the nested shell (restore T-312), maximize and fullscreen in a real session (restore T-313) |
+| record FR-218 (extension 1.2: `gtk_window_object_path`) | §2.3, §4 | Getter and match verified in Spike 07 (nested shell, Nautilus 51.2); implementation: record T-215 |
 | FR-111 godbus/dbus/v5 | §1 | Implementation phase |
 | FR-112 An "absent" value for every field; mandatory keys | §2.3 ("Absent" value column, "cannot be absent" statement, mandatory keys per version) | That getters can return null was seen in the source (Spike 05 RESULT → Sources 6) |
 | FR-113 `frame_rect` unconverted, unit | §2.3, §2.4 | Logical pixels **verified**; sent unconverted at scale 1.25 **verified** (T-037, nested shell, `layout-mode` 1); origin in global coordinates **verified** (Spike 06); `layout-mode` 2 **not verified** |

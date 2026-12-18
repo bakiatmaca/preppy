@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # specs/restore T-312: the restore end to end, in a nested headless GNOME Shell with two
-# virtual monitors on the test VM: the extension 1.1 (PlaceWindow), the real preppyd,
+# virtual monitors on the test VM: the extension 1.2 (PlaceWindow, gtk_window_object_path), the real preppyd,
 # preppy, ppsave and pprestore, real applications (Text Editor, Files, Papers, Loupe). Isolation follows
 # tools/vm-record-test.sh; the main session is never called.
 #
@@ -18,6 +18,7 @@
 #                 applications' state); rst/cache: XDG_CACHE_HOME of the applications
 #   rst/docs      the folder Files shows
 #   rst/odocs     the documents of step 9
+#   rst/fdocs     the folders a, b, c, d of the Files windows of step 10
 #   data/, runtime/   XDG_DATA_HOME (extension, test .desktop files) and XDG_RUNTIME_DIR
 # All of them are deleted after the run.
 #
@@ -49,6 +50,10 @@
 #      window with new-window (AC-501, AC-502e, AC-504). b.pdf deleted: warning (AC-503);
 #      pprestore --yes: the Papers process gets only a.pdf as a URI (AC-502, AC-503), Loupe
 #      opens through Open (AC-502d). Steps 1-8 unchanged are AC-505.
+#  10. restore FR-302a: AC-302b --dry-run with two Files windows without a location (match
+#      ambiguous): the normal method and the warning on each. AC-302a: three Files windows
+#      [a], [b, c], [d] (b with a second tab) -> pprestore --yes: three new Files windows,
+#      OpenWindowsWithLocations has exactly these three lists, each window placed.
 #   No step may start an application unless it says so (checked after each one).
 #   AC-305b (20 s timeout) is covered by the daemon tests only; maximize and fullscreen
 #   are verified in a real session (T-313).
@@ -135,7 +140,8 @@ cleanup() {
 }
 rm -rf "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
 mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions/$UUID" "$XDG_DATA_HOME/applications" \
-    "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$RST/docs" "$RST/odocs" "$RST/out"
+    "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$RST/docs" "$RST/odocs" "$RST/out" \
+    "$RST/fdocs/a" "$RST/fdocs/b" "$RST/fdocs/c" "$RST/fdocs/d"
 mkdir -m 0700 "$XDG_RUNTIME_DIR"
 cp "$RST"/ext/* "$XDG_DATA_HOME/gnome-shell/extensions/$UUID/"
 
@@ -265,6 +271,18 @@ def make(sc, base, out, docs=None):
               win(TE, 3, P, 300, 200, 700, 500, stack=2, focus=True)]
     elif sc == "r3":
         ws = [win(TE, 1, P, 40, 40)]
+    elif sc == "files3":
+        # restore FR-302a: three Files windows, the second with two tabs.
+        u = lambda n: "file://" + docs + "/" + n
+        ws = [win(NA, 1, P, 40, 40, 700, 500), win(NA, 2, P, 200, 120, 700, 500, stack=1),
+              win(NA, 3, P, 360, 200, 700, 500, stack=2, focus=True)]
+        for w, locs in zip(ws, [[u("a")], [u("b"), u("c")], [u("d")]]):
+            w.update(locations=locs, locations_ambiguous=False)
+    elif sc == "filesamb":
+        # AC-302b: two Files windows that could not be matched at Stop.
+        ws = [win(NA, 1, P, 40, 40), win(NA, 2, P, 200, 120, stack=1)]
+        for w in ws:
+            w.update(locations=None, locations_ambiguous=True)
     elif sc == "docs":
         # The process of a recorded window: Text Editor's, with this argv and cwd.
         def proc(t, argv):
@@ -306,6 +324,18 @@ def main():
     elif cmd == "make":  # <scenario> <base> <out> [docs]
         make(a[0], load(a[1]), a[2], *a[3:])
         return
+    elif cmd == "owl":  # <gdbus OpenWindowsWithLocations output> <fdocs>
+        import ast
+        raw, d = open(a[0]).read().strip(), a[1]
+        try:
+            got = ast.literal_eval(raw[raw.index("{"):raw.rindex("}") + 1])
+        except Exception as e:
+            got = {}
+            print("info  cannot parse %r: %s" % (raw, e))
+        u = lambda n: "file://" + d + "/" + n
+        lists = sorted(got.values())
+        check("AC-302a OpenWindowsWithLocations: %d windows %s (want [a], [b, c], [d])" % (len(got), lists),
+              lists == sorted([[u("a")], [u("b"), u("c")], [u("d")]]))
     elif cmd == "files":  # <dir>
         files(a[0])
         return
@@ -626,6 +656,35 @@ step "info  $(grep -F "1. org.gnome.Papers.desktop:" "$O/docs-run.out" | tail -1
 check "AC-502d report: Loupe placed" has docs-run.out "2. org.gnome.Loupe.desktop: placed"
 step "info  $(grep -F "3. org.gnome.Papers.desktop:" "$O/docs-run.out" | tail -1)"
 snapshot docs
+check "applications closed" close_apps
+
+# --- 10. restore FR-302a: AC-302a, AC-302b
+step "== AC-302a, AC-302b Files windows"
+FD=$RST/fdocs
+mkrec filesamb
+run files-amb 0 /dev/null "$BIN/pprestore" --dry-run
+check "AC-302b both Files windows with the default method" \
+    eval '[ "$(grep -cF "org.gnome.Nautilus.desktop: will launch (D-Bus activation: org.gnome.Nautilus" "$O/files-amb.out")" -eq 2 ]'
+check "AC-302b the warning on both" \
+    eval '[ "$(cat "$O/files-amb.out" "$O/files-amb.err" | grep -cF "Files location unknown, opens at the default folder")" -eq 2 ]'
+check "AC-302b no application started" no_apps
+$PY make files3 "$O/base.json" "$F" "$FD" 2>&1 | tee -a "$LOG"
+echo "--- recording files3" >>"$LOG"; cat "$F" >>"$LOG"
+run files3 0 /dev/null "$BIN/pprestore" --yes
+check "AC-302a plan: window 1 at a" has files3.out "1. org.gnome.Nautilus.desktop: will launch (Files: file://$FD/a)"
+check "AC-302a plan: window 2 at b, one more tab" has files3.out "2. org.gnome.Nautilus.desktop: will launch (Files: file://$FD/b (+1 tab))"
+check "AC-302a plan: window 3 at d" has files3.out "3. org.gnome.Nautilus.desktop: will launch (Files: file://$FD/d)"
+for i in 1 2 3; do
+    check "AC-302a report: Files window $i placed" has files3.out "$i. org.gnome.Nautilus.desktop: placed"
+done
+check "AC-302a three Files windows" wait_count 3
+sleep 2  # Files reports its locations once the folders are loaded
+gdbus call --session -d org.freedesktop.FileManager1 -o /org/freedesktop/FileManager1 \
+    -m org.freedesktop.DBus.Properties.Get org.freedesktop.FileManager1 OpenWindowsWithLocations \
+    >"$O/owl.txt" 2>&1
+echo "--- OpenWindowsWithLocations" >>"$LOG"; cat "$O/owl.txt" >>"$LOG"
+pycheck "AC-302a Files locations" owl "$O/owl.txt" "$FD"
+snapshot files3
 check "applications closed" close_apps
 
 finish

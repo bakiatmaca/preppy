@@ -1,7 +1,7 @@
 {
   "comment": "AC-303, AC-306b, AC-310: recorded on eDP-1 + HDMI-1; HDMI-1 is gone, eDP-1 changed resolution; Files is already open; one app has no .desktop; a terminal falls back to home.",
   "recording": {
-    "schema_version": 2,
+    "schema_version": 4,
     "recorded_at": "2026-12-14T10:00:00Z",
     "windows": [
       {"order": 1, "stable_sequence": 10, "stacking_index": 2, "app_id": "org.gnome.TextEditor.desktop", "gtk_application_id": null, "sandboxed_app_id": null, "wm_class": null, "client_type": "wayland", "frame_rect": {"x": 100, "y": 50, "width": 800, "height": 600}, "monitor": {"connector": "eDP-1", "vendor": "BOE", "product": "0x0bca", "serial": "0x00000000"}, "workspace": 0, "on_all_workspaces": false, "maximize_flags": 0, "fullscreen": false, "minimized": false, "above": false, "has_focus": true, "pid": null, "process": null, "locations": null, "locations_ambiguous": false},

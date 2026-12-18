@@ -99,7 +99,15 @@ type Open struct {
 	// (CallerWindow), "" if unknown. It does not count as open
 	// (specs/profiles FR-609).
 	Caller string
+	// ContainerOf is the container a pid runs in (procctx.Container), for
+	// the already-open check of toolbox windows (toolbox-apps FR-708); nil:
+	// no toolbox window counts as already open.
+	ContainerOf func(pid uint32) string
 }
+
+// toolboxKey is what makes an open window a window of a recorded toolbox
+// window's application (toolbox-apps FR-708).
+type toolboxKey struct{ wmClass, container string }
 
 // BuildPlan makes the plan and the pre-check warnings from a loaded
 // recording, the start method of each of its windows (resolved[i] is for
@@ -108,8 +116,10 @@ type Open struct {
 //
 //   - entries in stable_sequence order (FR-305);
 //   - a window whose AppID has an open NORMAL window is already_open (FR-310,
-//     unless open.Problem is set; open.Caller does not count); else one
-//     without a start method is skip;
+//     unless open.Problem is set; open.Caller does not count); a window
+//     recorded in a toolbox container is already_open instead when an open
+//     NORMAL window has its wm_class and runs in its container
+//     (toolbox-apps FR-708); else one without a start method is skip;
 //   - a window on a monitor that is not connected now (same connector,
 //     vendor, product and serial) goes to the primary monitor; never to a
 //     monitor that is not there (FR-303);
@@ -141,6 +151,7 @@ func BuildPlan(rec record.Loaded, resolved []resolve.Launch, current []record.Mo
 	}
 
 	openIDs := map[string]bool{}
+	openToolbox := map[toolboxKey]bool{}
 	started := map[string]bool{} // desktop ids launched by earlier entries
 	if open.Problem != "" {
 		warns = append(warns, "Extension unavailable ("+open.Problem+"): already open applications could not be checked, windows may not be placed")
@@ -153,6 +164,16 @@ func BuildPlan(rec record.Loaded, resolved []resolve.Launch, current []record.Mo
 				started[id] = true
 			default:
 				openIDs[id] = true
+			}
+		}
+		for _, w := range open.Windows {
+			class, hasClass := w.WMClass()
+			pid, hasPID := w.PID()
+			if !hasClass || !hasPID || !countsAsOpen(w) || open.ContainerOf == nil || (open.Caller != "" && w.ID == open.Caller) {
+				continue
+			}
+			if c := open.ContainerOf(pid); c != "" {
+				openToolbox[toolboxKey{class, c}] = true
 			}
 		}
 	}
@@ -171,8 +192,14 @@ func BuildPlan(rec record.Loaded, resolved []resolve.Launch, current []record.Mo
 	for _, i := range idx {
 		w, l := rec.Windows[i], resolved[i]
 		e := Entry{Window: w, Launch: l, Workspace: -1, State: []string{}}
+		alreadyOpen := w.AppID != nil && openIDs[*w.AppID]
+		if w.Container != nil && *w.Container != "" {
+			// The toolbox path (toolbox-apps FR-703): the AppID may name a
+			// shortcut that windows of other containers map to as well.
+			alreadyOpen = w.WMClass != nil && openToolbox[toolboxKey{*w.WMClass, *w.Container}]
+		}
 		switch {
-		case w.AppID != nil && openIDs[*w.AppID]:
+		case alreadyOpen:
 			e.Action = ActionAlreadyOpen
 		case l.Method == resolve.MethodNone:
 			e.Action = ActionSkip
@@ -207,7 +234,7 @@ func BuildPlan(rec record.Loaded, resolved []resolve.Launch, current []record.Mo
 				}
 			}
 			e.State = state(w)
-			prefix := fmt.Sprintf("#%d %s: ", w.Order, appName(w))
+			prefix := fmt.Sprintf("#%d %s: ", w.Order, e.Label())
 			if wsWarn != "" {
 				winWarns = append(winWarns, prefix+wsWarn)
 			}
@@ -245,11 +272,27 @@ func state(w record.Window) []string {
 	return s
 }
 
-func appName(w record.Window) string {
-	if w.AppID != nil && *w.AppID != "" {
-		return *w.AppID
+// Label names e in warnings: its AppID, or "(no AppID)".
+func (e Entry) Label() string {
+	if id := e.AppID(); id != "" {
+		return id
 	}
 	return "(no AppID)"
+}
+
+// AppID is the app_id of e in the plan and result records
+// (docs/protocol.md §3.2): the recorded AppID, or for a window on the
+// toolbox path the id of the shortcut chosen for it (toolbox-apps FR-705).
+// Several containers' windows may share one recorded AppID (StartupWMClass);
+// the shortcut tells them apart. "" if none.
+func (e Entry) AppID() string {
+	if e.Window.Container != nil && *e.Window.Container != "" && e.Launch.DesktopID != "" {
+		return e.Launch.DesktopID
+	}
+	if e.Window.AppID != nil {
+		return *e.Window.AppID
+	}
+	return ""
 }
 
 // monitorPlan maps recorded monitors to the monitors now (FR-303) and
@@ -452,10 +495,7 @@ type rectWire struct{ X, Y, W, H int32 }
 func (p Plan) Records() []map[string]dbus.Variant {
 	out := make([]map[string]dbus.Variant, 0, len(p.Entries))
 	for _, e := range p.Entries {
-		appID, method, command := "", "", ""
-		if e.Window.AppID != nil {
-			appID = *e.Window.AppID
-		}
+		appID, method, command := e.AppID(), "", ""
 		documents := []string{}
 		if e.Action == ActionLaunch {
 			method, command = string(e.Launch.Method), e.Launch.Command

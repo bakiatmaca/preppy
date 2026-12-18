@@ -82,13 +82,13 @@ func TestEncode(t *testing.T) {
 	if err := json.Unmarshal(a, &doc); err != nil {
 		t.Fatalf("not JSON: %v", err)
 	}
-	if string(doc["schema_version"]) != "3" {
-		t.Errorf("schema_version = %s, want 3", doc["schema_version"])
+	if string(doc["schema_version"]) != "4" {
+		t.Errorf("schema_version = %s, want 4", doc["schema_version"])
 	}
 	if string(doc["recorded_at"]) != `"2026-12-14T18:00:00Z"` {
 		t.Errorf("recorded_at = %s, want UTC seconds", doc["recorded_at"])
 	}
-	if !strings.HasPrefix(string(a), "{\n  \"schema_version\": 3,\n  \"recorded_at\": ") {
+	if !strings.HasPrefix(string(a), "{\n  \"schema_version\": 4,\n  \"recorded_at\": ") {
 		t.Errorf("header = %q", strings.SplitN(string(a), "\n", 4)[:3])
 	}
 	if !bytes.HasSuffix(a, []byte("}\n")) || bytes.HasSuffix(a, []byte("\n\n")) {

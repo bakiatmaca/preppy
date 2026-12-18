@@ -90,7 +90,7 @@ Source: Spike 03b, "Suggested minimal extension surface" (except `get_startup_id
 | `app_id` | `Shell.WindowTracker.get_default().get_window_app(win).get_id()` | Field 1 of the AppID (`.desktop` id). The `window:` prefix marks a temporary value (Spike 03b) |
 | `gtk_application_id` | `get_gtk_application_id()` | Field 2 of the AppID (B · Recording) |
 | `sandboxed_app_id` | `get_sandboxed_app_id()` | Identity of a Flatpak application. Not verified with Flatpak (Spike 03b) |
-| `wm_class` | `get_wm_class()` | Not used as an identity (it depends on the client type). For diagnosis and as a hint while `app_id` is temporary |
+| `wm_class` | `get_wm_class()` | Not used as an identity alone (it depends on the client type). For diagnosis and as a hint while `app_id` is temporary; for a toolbox window, with the container name, to match the restored window (toolbox-apps FR-707; changed 2026-12-18 with the user's approval) |
 | `window_type` | `get_window_type()` | K10 filter (daemon): is it NORMAL? |
 | `transient_for` | `get_transient_for()?.get_id()` | K10 filter (daemon) and reference consistency (C) |
 | `client_type` | `get_client_type()` | Wayland/X11 differences (`wm_class`, recording moment; Spike 03b) |

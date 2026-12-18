@@ -45,6 +45,7 @@ func baseRecord() map[string]any {
 		"workspace":  int32(0), "on_all_workspaces": false, "maximize_flags": uint32(0),
 		"fullscreen": false, "minimized": false, "above": false,
 		"stacking_index": uint32(0), "has_focus": false,
+		"gtk_window_object_path": "",
 	}
 }
 
@@ -69,6 +70,12 @@ func typed(t *testing.T, key string, v any) any {
 // windows turns input records into validated windows through the real
 // parser, after a D-Bus wire round trip (as the daemon receives them).
 func windows(t *testing.T, recs []map[string]any) []extproto.Window {
+	t.Helper()
+	return windowsMinor(t, 0, recs)
+}
+
+// windowsMinor is windows for an extension of minor version minor.
+func windowsMinor(t *testing.T, minor uint32, recs []map[string]any) []extproto.Window {
 	t.Helper()
 	in := make([]map[string]dbus.Variant, len(recs))
 	for i, r := range recs {
@@ -97,7 +104,7 @@ func windows(t *testing.T, recs []map[string]any) []extproto.Window {
 	if err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	ws, err := extproto.ParseWindows(0, out.Body[0].([]map[string]dbus.Variant))
+	ws, err := extproto.ParseWindows(minor, out.Body[0].([]map[string]dbus.Variant))
 	if err != nil {
 		t.Fatalf("ParseWindows: %v", err)
 	}

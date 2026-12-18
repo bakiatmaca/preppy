@@ -45,15 +45,16 @@ func exec(cmd string) resolve.Launch {
 }
 
 // openWindows builds GetWindows records through the real parser. Each spec
-// is "app_id|WINDOW_TYPE|transient_for|id|stable_sequence|pid"; trailing
-// fields may be left out (NORMAL, none, position + 1, position + 1, absent).
+// is "app_id|WINDOW_TYPE|transient_for|id|stable_sequence|pid|wm_class";
+// trailing fields may be left out (NORMAL, none, position + 1, position + 1,
+// absent, "").
 func openWindows(t *testing.T, specs ...string) []extproto.Window {
 	t.Helper()
 	type rect4 struct{ X, Y, W, H int32 }
 	type mon4 struct{ C, V, P, S string }
 	var recs []map[string]dbus.Variant
 	for i, s := range specs {
-		f := strings.Split(s+"|||||", "|")
+		f := strings.Split(s+"||||||", "|")
 		id, seq := strconv.Itoa(i+1), uint32(i+1)
 		if f[3] != "" {
 			id = f[3]
@@ -72,7 +73,7 @@ func openWindows(t *testing.T, specs ...string) []extproto.Window {
 		}
 		r := map[string]any{
 			"id": id, "stable_sequence": seq, "pid": uint32(pid),
-			"app_id": f[0], "gtk_application_id": "", "sandboxed_app_id": "", "wm_class": "",
+			"app_id": f[0], "gtk_application_id": "", "sandboxed_app_id": "", "wm_class": f[6],
 			"window_type": typ, "transient_for": f[2], "client_type": "WAYLAND",
 			"frame_rect": rect4{0, 0, 100, 100}, "monitor": mon4{"eDP-1", "", "", ""},
 			"workspace": int32(0), "on_all_workspaces": false, "maximize_flags": uint32(0),
@@ -564,5 +565,73 @@ func TestPlanWorkspaceLimit(t *testing.T) {
 	}
 	if p.Entries[1].Workspace != MaxWorkspace {
 		t.Errorf("limit: workspace %d", p.Entries[1].Workspace)
+	}
+}
+
+// AC-708 (unit, toolbox-apps FR-708): a toolbox window is already_open only
+// when an open window has its wm_class and runs in its container. A VS Code
+// window of another container that GNOME maps to the same shortcut
+// (StartupWMClass) does not count; nor does the calling window.
+func TestPlanAlreadyOpenToolbox(t *testing.T) {
+	const vscode = "com.microsoft.VSCode"
+	mons := []record.Monitor{mon(monA, 0, 0, 1280, 800, 1, true)}
+	r := record.Rect{Width: 10, Height: 10}
+	tb := func(order int, app, container string) record.Window {
+		w := win(order, uint32(order), app, &monA, r)
+		w.Container, w.WMClass = ptr(container), ptr(vscode)
+		return w
+	}
+	rec := loaded(4, mons,
+		tb(1, "code-dev-toolbox.desktop", "dev-vscode"),
+		tb(2, "window:5", "other"),
+		tb(3, "window:6", "gcc"),
+		tb(4, "window:7", "caller-box"))
+	l := launches(4)
+	for i, c := range []string{"dev-vscode", "other", "gcc", "caller-box"} {
+		l[i].Container = c
+	}
+	open := openWindows(t,
+		"code-dev-toolbox.desktop||||1|51|"+vscode, // other container, same shortcut
+		"window:3||||2|61|"+vscode,                 // the calling window, in caller-box
+	)
+	containerOf := func(pid uint32) string { return map[uint32]string{51: "other", 61: "caller-box"}[pid] }
+	p, _ := BuildPlan(rec, l, mons, Open{Windows: open, Caller: "2", ContainerOf: containerOf}, false)
+	want := []Action{ActionLaunch, ActionAlreadyOpen, ActionLaunch, ActionLaunch}
+	for i, e := range p.Entries {
+		if e.Action != want[i] {
+			t.Errorf("#%d %s in %s: %s, want %s", e.Window.Order, *e.Window.AppID, *e.Window.Container, e.Action, want[i])
+		}
+	}
+	// Without ContainerOf no toolbox window is already open.
+	p, _ = BuildPlan(rec, l, mons, Open{Windows: open}, false)
+	for _, e := range p.Entries {
+		if e.Action != ActionLaunch {
+			t.Errorf("no ContainerOf: #%d %s", e.Window.Order, e.Action)
+		}
+	}
+}
+
+// docs/protocol.md §3.2 (toolbox-apps FR-705): on the toolbox path the plan
+// and result records carry the chosen shortcut's id, not the recorded AppID
+// that windows of several containers may share; other windows keep theirs.
+func TestRecordsToolboxAppID(t *testing.T) {
+	mons := []record.Monitor{mon(monA, 0, 0, 1280, 800, 1, true)}
+	r := record.Rect{Width: 10, Height: 10}
+	a := win(1, 1, "code-dev-toolbox.desktop", &monA, r)
+	a.Container, a.WMClass = ptr("dev-vscode-for-gcc"), ptr("com.microsoft.VSCode")
+	b := win(2, 2, "org.gnome.TextEditor.desktop", &monA, r)
+	l := launches(2)
+	l[0].Container, l[0].DesktopID = "dev-vscode-for-gcc", "code-dev-for-gcc-toolbox.desktop"
+	l[1].DesktopID = "org.gnome.TextEditor.desktop"
+	p, _ := BuildPlan(loaded(4, mons, a, b), l, mons, Open{}, false)
+	recs := p.Records()
+	if got := recs[0]["app_id"].Value(); got != "code-dev-for-gcc-toolbox.desktop" {
+		t.Errorf("toolbox app_id = %v", got)
+	}
+	if got := recs[1]["app_id"].Value(); got != "org.gnome.TextEditor.desktop" {
+		t.Errorf("host app_id = %v", got)
+	}
+	if got := NewResult(p.Entries[0]).AppID; got != "code-dev-for-gcc-toolbox.desktop" {
+		t.Errorf("result app_id = %q", got)
 	}
 }

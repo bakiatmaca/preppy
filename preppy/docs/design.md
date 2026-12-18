@@ -96,13 +96,13 @@ flowchart LR
 - **Known limitation:** a real unmap/remap (the application hides its window and shows it again) creates a new `MetaWindow` = new id and seq (from the source; not verified). A window that was open before Start and is hidden and shown during the recording counts as "new" → it shows up on the E · confirmation screen, where the user can remove it. Minimizing and switching workspaces do not change the identity (Spike 03b)
 
 **From the compositor (at Stop):** window list, frame rect, monitor, workspace, state, title, focus, stacking order, pid, AppID, `stable_sequence`. Every item of the list can be read from the extension; except raw EDID (Spike 03b, API table in `03b-windows/RESULT.md`)
-**From the kernel (at Stop, for the window's pid):** exe, argv, cwd, cgroup unit, tty, foreground process group (`tpgid`), parent chain. **Written to the recording** (schema 3, K20): only argv (masked), cwd, the environment allowlist, the shells' cwd; not for password managers and private browser windows (record FR-207a). The process context is dropped if the pid was reused during the read. The terminal's foreground command line is not read
+**From the kernel (at Stop, for the window's pid):** exe, argv, cwd, cgroup unit, tty, foreground process group (`tpgid`), parent chain. **Written to the recording** (schema 4, K20): only argv (masked), cwd, the environment allowlist, the shells' cwd, and the toolbox container the process runs in (`/proc/<pid>/root/run/.containerenv`, K23); not for password managers and private browser windows (record FR-207a). The process context is dropped if the pid was reused during the read. The terminal's foreground command line is not read
 **From Mutter DisplayConfig (daemon, without the extension):** monitor topology, connector + vendor/product/serial (the serial is written as a keyed hash, K20)
 
 - **The application to record is window based (K10):** an AppID with a NORMAL window that has no `transient_for`. The process side only provides that window's **context**
   - Rationale (Spike 2): for applications started over D-Bus, the user opening it, an Overview search starting it and another application starting it leave exactly the same trace on the process/systemd side
   - Opening a new window in the same process (Ctrl+N, "New Window") leaves **no trace at all** on the process side; the windows are told apart only in the compositor
-- **The AppID is kept in two fields:** the WindowTracker `.desktop` id + `gtk_application_id`. The `window:<N>` form is temporary (the fields are not filled yet). `wm_class` depends on the client type (Wayland `org.gnome.TextEditor`, X11 `gnome-text-editor`) → not used as an identity (Spike 03b)
+- **The AppID is kept in two fields:** the WindowTracker `.desktop` id + `gtk_application_id`. The `window:<N>` form is temporary (the fields are not filled yet). `wm_class` depends on the client type (Wayland `org.gnome.TextEditor`, X11 `gnome-text-editor`) → not used as an identity alone (Spike 03b); for a window in a toolbox container it is recorded and, with the container name, used to match the restored window and to tell whether it is already open (K23)
 - **The K10 filter** is applied at Stop (when the fields are filled). A dialog may come from another process (Save → Nautilus or `xdg-desktop-portal-gtk`); without the filter that process would count as "opened by hand". In-app libadwaita dialogs create no window in the compositor (Spike 03b)
 - Process identity = `(pid, starttime)` or a pidfd
 - Environment variables: **allowlist only**. `XDG_ACTIVATION_TOKEN` is of little value: it is in `environ` only on gnome-shell's spawn path; on Wayland it cannot be read from the window (`get_startup_id()` is null). It can be matched with a window only through the pid (Spike 2, 03b)
@@ -134,7 +134,8 @@ flowchart LR
 - **Second and later windows of the same application:** in a single-process (D-Bus) application a second `Activate` does not open a new window, it only raises the existing one (Text Editor; restore AC-311). If the same `.desktop` was already launched in this restore and the `.desktop` defines a `new-window` action: `ActivateAction("new-window")` for a D-Bus application, the action's `Exec=` for the others. "(new-window)" in the plan report (restore FR-302)
 - An application started with `Exec=` does not stay in the daemon's systemd unit: it runs in its own `app-preppy-<AppID>-<pid>.scope` unit (the application does not close even if the daemon restarts)
 - `Exec=` field codes `%u %U %f %F` → "open with this URI/file"
-- Nautilus: `OpenWindowsWithLocations` → `ShowFolders` (the property exists in Nautilus 51.1; record FR-218 verified live)
+- **Toolbox applications (K23):** a window whose process ran in a toolbox container is started with the user's host `.desktop` shortcut whose `Exec` is `toolbox run --container <name> …` (chosen by program name, then `StartupWMClass`, then the container's only shortcut), even when GNOME maps the window to some `.desktop`; the recorded argv is never run. Its new window is matched, and "already open" is decided, by `wm_class` + container (toolbox-apps FR-703…FR-708)
+- Nautilus: `OpenWindowsWithLocations` → `org.gtk.Application.Open([first location], "new-window", {})` per window, then `ShowFolders` for the remaining tabs (`ShowFolders` alone adds tabs to an open window); window ↔ location match via `gtk_window_object_path` (extension 1.2; Spike 07; record FR-218, restore FR-302a verified in the nested shell)
 - Terminal: cwd + (confirmed) foreground command → xdg-terminal-exec or a user template. Since schema 3 the foreground command line is not recorded (K20); restoring it needs a new spec with explicit confirmation
 
 **Layer 1 — LLM (only for what is unresolved)**
@@ -197,7 +198,8 @@ The whole plan is checked before any application is launched.
 | Application / `.desktop` missing | The window is skipped |
 | cwd missing | Home directory |
 | Serial device not plugged in | The terminal opens, the command does not run |
-| Toolbox container missing | The terminal opens on the host |
+| Toolbox container missing | The terminal opens on the host; a GUI application recorded in it is skipped with the reason (K23) |
+| No `toolbox run` shortcut for a container window | The window is skipped; the reason names container, program and `wm_class` (K23) |
 
 ---
 
@@ -205,8 +207,8 @@ The whole plan is checked before any application is launched.
 
 | ✅ In | ❌ Out (for now) |
 |---|---|
-| Window placement (position, size, monitor, workspace, state, order) | cwd inside a container / SSH |
-| Relaunching applications | tmux internal state |
+| Window placement (position, size, monitor, workspace, state, order) | cwd inside a container / SSH; distrobox and plain podman containers |
+| Relaunching applications, also GUI applications in toolbox containers (K23) | tmux internal state |
 | Terminal cwd | **Exact** matching for single process / many windows (guess by order + warning on the plan screen) |
 | Foreground command: suggestion + explicit confirmation | Input recording / replay |
 | Nautilus location | Video recording |
@@ -255,7 +257,7 @@ The whole plan is checked before any application is launched.
 | K1 | Architecture: thin GJS extension + Go daemon, over D-Bus. The extension is mandatory: the Introspect API cannot be used from outside (Spike 2) |
 | K2 | Recording method: structured data (not video/input) |
 | K3 | LLM local, on CPU, Qwen3-0.6B → 1.7B |
-| K4 | Container/SSH: restore up to where the process chain breaks |
+| K4 | Container/SSH: restore up to where the process chain breaks (GUI applications in toolbox containers: K23) |
 | K5 | Single process / many windows matching: not supported |
 | K6 | Monitor changes and errors: pre-check report + continue/cancel |
 | K7 | Layer 1 knowledge source: `man` only |
@@ -271,9 +273,10 @@ The whole plan is checked before any application is launched.
 | K17 | **A shadowing extension copy is checked in the CLI:** if there is a copy in the user directory and in a system directory, `preppy`, `ppsave start`, `pprestore` warn and print the path to delete. The file system instead of the daemon/protocol path: `RecordStart` and the handshake carry no warnings; GNOME Shell 51 scans the user directory first and does not load a second copy of the same UUID (`fileUtils.js`, `extensionSystem.js`) |
 | K18 | **Enabling the extension from the CLI with consent:** `ppsave start` and `pprestore` read the state with `GetExtensionInfo` first and ask to enable a disabled extension (`EnableExtension`; GNOME Shell does no sender check), then wait up to 5 s for ACTIVE. Only an extension with `enabled` not true is offered: GNOME Shell disables an extension without `unlock-dialog` in `session-modes` while the screen is locked (`state` INACTIVE, `enabled` true); the CLI stays silent there and the daemon reports it (`ExtensionMissing`, "enabled but not running now (is the screen locked?)", `docs/protocol.md` §5.3). No terminal or `pprestore --yes` → no question, the command is printed. This is GNOME's API, not the daemon–extension contract: `docs/protocol.md` does not change. An extension that the running shell has not scanned yet (installed in this session) cannot be enabled over D-Bus → the CLI says to log out and back in (specs/packaging FR-409) |
 | K19 | **Caller identity (security audit 2026-12-16):** the exe path alone does not identify the daemon. The extension also requires the caller to be in its mount namespace and not stopped, and, for the packaged paths, to own `io.github.bakiatmaca.Preppy`. The daemon checks the owner of `org.gnome.Shell` the same way (`/usr/bin/gnome-shell`, same mount namespace, not stopped) and calls its unique name. The daemon's own methods accept only its uid and no Flatpak sandbox. Both checks need preppyd in the session's mount namespace (protocol §2.2, §3.3). Not a boundary against unsandboxed code of the same user (L-2) |
-| K20 | **Recording privacy (schema 3):** the recording is machine state in `$XDG_STATE_HOME/preppy/recording.json` (`~/.local/state`), not in the often-synced `~/.config` (the old place is still read and removed by the next recording); `ppsave forget` removes it. Only what restore uses is written (no `wm_class`, exe, comm, cgroup unit, tty, tpgid, parents, terminal foreground). Monitor serials are `h1:` + HMAC-SHA256(machine-id, serial) truncated to 16 hex digits: stable on this machine, not the hardware serial. Wider secret masking (record FR-209). The file is not encrypted: a key in the user's keyring would protect it only from other users, who cannot read the 0600 file anyway |
+| K20 | **Recording privacy (schema 3; schema 4 adds K23):** the recording is machine state in `$XDG_STATE_HOME/preppy/recording.json` (`~/.local/state`), not in the often-synced `~/.config` (the old place is still read and removed by the next recording); `ppsave forget` removes it. Only what restore uses is written (no `wm_class` except for toolbox windows (K23), exe, comm, cgroup unit, tty, tpgid, parents, terminal foreground). Monitor serials are `h1:` + HMAC-SHA256(machine-id, serial) truncated to 16 hex digits: stable on this machine, not the hardware serial. Wider secret masking (record FR-209). The file is not encrypted: a key in the user's keyring would protect it only from other users, who cannot read the 0600 file anyway |
 | K21 | **No systemd hardening of `preppyd.service` (security audit V-06, decided 2026-12-16):** applications started with `Exec=` are children of preppyd before they move to their scope, so every hardening directive (`UMask=`, `NoNewPrivileges=`, `SystemCallFilter=`, namespaces) would be inherited by the restored applications (`sudo` in a restored terminal would break, files would get other modes). Namespaces would also break K19. Prerequisite for hardening: start applications through the user manager (`StartTransientUnit` of a service with `ExecStart`), not as children; a separate spec |
 | K22 | **Named profiles (decided 2026-12-17):** several recordings, each under a kebab-case name; `default` stays `recording.json`, the others are `profiles/<name>.json` in the same directory. `pprestore` without a name asks if there are several. preppy closes no windows: changing profiles with open windows is the user's responsibility. The only window of the terminal in which `pprestore` runs does not count as already open (`specs/profiles`) |
+| K23 | **Toolbox applications (decided 2026-12-18, `specs/toolbox-apps`):** a window whose process runs in a toolbox container is recorded with the container name and its `wm_class` (schema 4; older recordings are not read). Restore starts it in that container through the user's own `toolbox run --container <name>` shortcut, never with the recorded argv (same trust model as `Exec=`), and matches it by `wm_class` + container, so the same application in several containers is told apart. No `StartupWMClass` setup is needed. Out of scope: distrobox, plain podman, terminals inside a container, documents on this path |
 
 ---
 
@@ -281,7 +284,7 @@ The whole plan is checked before any application is launched.
 
 | Risk | Status |
 |---|---|
-| Context inside a container/SSH | **Out of scope** (K4) |
+| Context inside a container/SSH | **Out of scope** (K4); GUI applications in toolbox containers are restored in their container (K23) |
 | Matching processes with many windows | **Out of scope** (K5). D-Bus-activated applications (`--gapplication-service`, e.g. Text Editor, Nautilus) run in a single process; this will come up with frequently used applications. No problem on the recording side: windows of the same pid are told apart by `get_id()` (Spike 03b). The problem is in restore: opening N windows in the same process depends on the application. Partly solved: for applications with a `new-window` action in the `.desktop`, second and later windows are opened with this action (D · Resolution); in a single-process application without the action a second window does not open |
 | Monitor identity / topology | Handled by the **pre-check** (K6). Reading it from the API is **verified** (Spike 03b): connector + vendor + product + serial; raw EDID from DisplayConfig/sysfs. ⚠️ On real monitors the serial may be empty, or the same on two monitors of the same model → the identity must be taken together with the connector (to be verified on a physical machine) |
 | Monitor/EDID behaviour cannot be proven on the VM | The VM's screens are virtual (virtio-gpu, SPICE). Only the API level can be verified on the VM; real monitor behaviour must be verified **on a physical machine** |
@@ -319,7 +322,7 @@ The whole plan is checked before any application is launched.
 - [x] A separate `XDG_RUNTIME_DIR` for the nested session → prevents the portal clash (VM, 2 runs; `preppy-shell-extension/tools/nested-test.sh`)
 - [x] Fullscreen state and the monitor read after moving between monitors: maximize and fullscreen come back in a real session (restore T-313); a window placed on the second monitor is read on that monitor (restore AC-306b, nested shell)
 - [x] Is `XDG_CURRENT_DESKTOP` in the environment of the `systemd --user` service: yes (`GNOME`; also `WAYLAND_DISPLAY`, `DISPLAY`, `XDG_SESSION_TYPE`, `DBUS_SESSION_BUS_ADDRESS`). The daemon still adds `GNOME` if it is missing (gsettings read)
-- [x] Does `OpenWindowsWithLocations` still exist in Nautilus 51: yes (Nautilus 51.1; record FR-218 verified live)
+- [x] Does `OpenWindowsWithLocations` still exist in Nautilus 51: yes (Nautilus 51.1; record FR-218 verified live; Nautilus 51.2 on the VM, Spike 07)
 - [ ] Traces left when a non-DBusActivatable application is opened with Nautilus "Open With"
 - [ ] Clicking a running D-Bus application again in the app grid (does it leave a trace)
 - [ ] Unit name of Flatpak applications (`app-flatpak-…`) and `sandboxed_app_id`

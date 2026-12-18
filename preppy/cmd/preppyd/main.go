@@ -139,6 +139,7 @@ func newRestorer(conn *dbus.Conn) *daemon.Restorer {
 			_, err := exec.LookPath(p)
 			return err == nil
 		},
+		ContainerExists: containerExists,
 	}
 	return daemon.NewRestorer(daemon.New(shell, selfExe()), shell, daemon.RestorerDeps{
 		Getenv:   os.Getenv,
@@ -153,5 +154,6 @@ func newRestorer(conn *dbus.Conn) *daemon.Restorer {
 		Sleep:                   time.Sleep,
 		SerialKey:               machineID(),
 		Parents:                 func(pid uint32) []uint32 { return procctx.ParentPIDs(os.DirFS("/proc"), pid) },
+		ContainerOf:             func(pid uint32) string { return procctx.Container(os.DirFS("/proc"), pid) },
 	})
 }

@@ -40,7 +40,8 @@ const INTERFACE_XML = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object I
     org.gnome.Shell.Extensions.Preppy1
     Published by the Preppy GNOME Shell extension on gnome-shell's own session
     connection (destination org.gnome.Shell). No signals. GetWindows reads;
-    PlaceWindow (v1.1) changes one window.
+    PlaceWindow (v1.1) changes one window. v1.2 (Version 2) adds the
+    gtk_window_object_path key to the GetWindows record.
     Callers other than preppyd get org.freedesktop.DBus.Error.AccessDenied on
     every method. The Version property is readable by anyone.
   -->
@@ -81,8 +82,9 @@ const INTERFACE_XML = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object I
 </node>`;
 
 const OBJECT_PATH = '/org/gnome/Shell/Extensions/Preppy';
-// Minor version of Preppy1 (docs/protocol.md §2.3, §4: 1 = v1.1, PlaceWindow).
-const VERSION = 1;
+// Minor version of Preppy1 (docs/protocol.md §2.3, §4: 1 = v1.1, PlaceWindow;
+// 2 = v1.2, gtk_window_object_path in the window record).
+const VERSION = 2;
 const ACCESS_DENIED = 'org.freedesktop.DBus.Error.AccessDenied';
 const FAILED = 'org.freedesktop.DBus.Error.Failed';
 const INVALID_ARGS = 'org.freedesktop.DBus.Error.InvalidArgs';
@@ -196,7 +198,7 @@ function shellIdentity() {
 const v = (type, value) => new GLib.Variant(type, value);
 const str = x => v('s', x ?? '');
 
-// One a{sv} record per window, with every key of protocol.md §2.3 (Version 0) and its
+// One a{sv} record per window, with every key of protocol.md §2.3 (Version 2) and its
 // "none" value. Throws on any getter error; the caller then returns no data at all.
 function windowRecord(win, stackingIndex, tracker) {
     const r = win.get_frame_rect();
@@ -208,6 +210,7 @@ function windowRecord(win, stackingIndex, tracker) {
         pid: v('u', win.get_pid()),
         app_id: str(tracker.get_window_app(win)?.get_id()),
         gtk_application_id: str(win.get_gtk_application_id()),
+        gtk_window_object_path: str(win.get_gtk_window_object_path()),
         sandboxed_app_id: str(win.get_sandboxed_app_id()),
         wm_class: str(win.get_wm_class()),
         window_type: v('s', enumName(WINDOW_TYPE_NAMES, win.get_window_type(), 'window type')),

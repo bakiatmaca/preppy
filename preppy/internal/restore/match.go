@@ -49,6 +49,53 @@ func Match(before []string, now []extproto.Window, appID string) (w extproto.Win
 	return w, ok
 }
 
+// MatchToolbox finds the window of an entry on the toolbox path
+// (toolbox-apps FR-707): like Match, but instead of the AppID the window's
+// wm_class must be wmClass and its process must run in container
+// (containerOf reads the container of a pid, procctx.Container). ok is false
+// if wmClass or container is empty or there is no such window yet.
+func MatchToolbox(before []string, now []extproto.Window, wmClass, container string, containerOf func(pid uint32) string) (w extproto.Window, ok bool) {
+	if wmClass == "" || container == "" || containerOf == nil {
+		return extproto.Window{}, false
+	}
+	old := make(map[string]bool, len(before))
+	for _, id := range before {
+		old[id] = true
+	}
+	for _, c := range now {
+		if old[c.ID] || c.WindowType != extproto.WindowTypeNormal {
+			continue
+		}
+		if _, t := c.TransientFor(); t {
+			continue
+		}
+		if class, has := c.WMClass(); !has || class != wmClass {
+			continue
+		}
+		if pid, has := c.PID(); !has || containerOf(pid) != container {
+			continue
+		}
+		if !ok || c.StableSequence < w.StableSequence {
+			w, ok = c, true
+		}
+	}
+	return w, ok
+}
+
+// Find is the window of e in a GetWindows reply after its launch: by
+// wm_class and container on the toolbox path (MatchToolbox), otherwise by
+// AppID (Match).
+func (e Entry) Find(before []string, now []extproto.Window, containerOf func(pid uint32) string) (extproto.Window, bool) {
+	if e.Launch.Container != "" {
+		wmClass := ""
+		if e.Window.WMClass != nil {
+			wmClass = *e.Window.WMClass
+		}
+		return MatchToolbox(before, now, wmClass, e.Launch.Container, containerOf)
+	}
+	return Match(before, now, e.MatchAppID())
+}
+
 // IDs are the window ids of a GetWindows reply: the before set of Match.
 func IDs(ws []extproto.Window) []string {
 	out := make([]string, len(ws))

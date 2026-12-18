@@ -8,6 +8,7 @@
       "gtk_application_id": null,
       "sandboxed_app_id": null,
       "client_type": "WAYLAND",
+      "wm_class": null,
       "frame_rect": {
         "x": 0,
         "y": 32,
@@ -28,6 +29,7 @@
       "above": false,
       "has_focus": false,
       "pid": null,
+      "container": null,
       "process": null,
       "locations": null,
       "locations_ambiguous": false
@@ -40,6 +42,7 @@
       "gtk_application_id": null,
       "sandboxed_app_id": null,
       "client_type": "WAYLAND",
+      "wm_class": null,
       "frame_rect": {
         "x": 0,
         "y": 32,
@@ -60,6 +63,7 @@
       "above": false,
       "has_focus": false,
       "pid": null,
+      "container": null,
       "process": null,
       "locations": null,
       "locations_ambiguous": false
@@ -72,6 +76,7 @@
       "gtk_application_id": null,
       "sandboxed_app_id": null,
       "client_type": "WAYLAND",
+      "wm_class": null,
       "frame_rect": {
         "x": 0,
         "y": 32,
@@ -92,6 +97,7 @@
       "above": false,
       "has_focus": false,
       "pid": null,
+      "container": null,
       "process": null,
       "locations": null,
       "locations_ambiguous": false

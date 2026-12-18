@@ -82,3 +82,73 @@ func TestEntryMatchAppID(t *testing.T) {
 		t.Errorf("no app_id: %q, want desktop id", got)
 	}
 }
+
+const vscode = "com.microsoft.VSCode"
+
+// containers maps pids to containers: 41, 42 run in dev-vscode, 51 in
+// other, 60 on the host.
+func containerOf(pid uint32) string {
+	return map[uint32]string{41: "dev-vscode", 42: "dev-vscode", 51: "other"}[pid]
+}
+
+// AC-707 (unit): VS Code open in two containers, same wm_class: each record
+// gets the window of its own container, whatever the app_id says.
+func TestMatchToolboxTwoContainers(t *testing.T) {
+	now := openWindows(t,
+		"code-dev-toolbox.desktop|||a|5|51|"+vscode,
+		"window:9|||b|6|41|"+vscode,
+	)
+	if w, ok := MatchToolbox(nil, now, vscode, "dev-vscode", containerOf); !ok || w.ID != "b" {
+		t.Errorf("dev-vscode: %v %q, want b", ok, w.ID)
+	}
+	if w, ok := MatchToolbox(nil, now, vscode, "other", containerOf); !ok || w.ID != "a" {
+		t.Errorf("other: %v %q, want a", ok, w.ID)
+	}
+}
+
+// FR-707: old windows, another wm_class, the host, no pid, dialogs and empty
+// keys never match; the smallest stable_sequence wins.
+func TestMatchToolboxFilters(t *testing.T) {
+	cases := []struct {
+		name               string
+		before             []string
+		now                []string
+		wmClass, container string
+	}{
+		{"old window", []string{"a"}, []string{"|||a|1|41|" + vscode}, vscode, "dev-vscode"},
+		{"other wm_class", nil, []string{"|||a|1|41|Code"}, vscode, "dev-vscode"},
+		{"host process", nil, []string{"|||a|1|60|" + vscode}, vscode, "dev-vscode"},
+		{"no pid", nil, []string{"|||a|1||" + vscode}, vscode, "dev-vscode"},
+		{"dialog", nil, []string{"|DIALOG||a|1|41|" + vscode}, vscode, "dev-vscode"},
+		{"transient", nil, []string{"||x|a|1|41|" + vscode}, vscode, "dev-vscode"},
+		{"no recorded wm_class", nil, []string{"|||a|1|41|"}, "", "dev-vscode"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if w, ok := MatchToolbox(c.before, openWindows(t, c.now...), c.wmClass, c.container, containerOf); ok {
+				t.Errorf("matched %q", w.ID)
+			}
+		})
+	}
+	now := openWindows(t, "|||c|12|42|"+vscode, "|||a|10|41|"+vscode)
+	if w, ok := MatchToolbox(nil, now, vscode, "dev-vscode", containerOf); !ok || w.ID != "a" {
+		t.Errorf("smallest sequence: %v %q, want a", ok, w.ID)
+	}
+}
+
+// Entry.Find takes the toolbox rule when the launch has a container, the
+// AppID rule otherwise.
+func TestEntryFind(t *testing.T) {
+	now := openWindows(t, editor+"|||a|1|60|org.gnome.TextEditor", "window:9|||b|2|41|"+vscode)
+	host := Entry{Window: record.Window{AppID: strPtr(editor)}}
+	if w, ok := host.Find(nil, now, containerOf); !ok || w.ID != "a" {
+		t.Errorf("host: %v %q", ok, w.ID)
+	}
+	tb := Entry{Window: record.Window{AppID: strPtr("window:4"), WMClass: strPtr(vscode)},
+		Launch: resolve.Launch{Container: "dev-vscode", DesktopID: "code-dev-toolbox.desktop"}}
+	if w, ok := tb.Find(nil, now, containerOf); !ok || w.ID != "b" {
+		t.Errorf("toolbox: %v %q", ok, w.ID)
+	}
+}
+
+func strPtr(s string) *string { return &s }

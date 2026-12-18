@@ -6,12 +6,14 @@
 // application id. Prints "check-windows OK|FAIL: ..." lines; exit 0 only if all pass.
 // Checks (FR-104, FR-105, FR-106, FR-112; AC-104, AC-105, AC-106 reply part, AC-112b):
 //   reply type ((ut)aa{sv}); N+1 records in total, all from the app;
-//   every record has exactly the 20 keys of protocol.md §2.3 with their types;
+//   every record has exactly the 21 keys of protocol.md §2.3 (Version 2) with their types;
 //   PREPPY-SECRET-TOKEN nowhere in the serialized reply;
 //   the dialog's transient_for is its parent's id, "" elsewhere;
 //   "none" values for null sources (gtk_application_id of the plain window, sandboxed_app_id);
 //   shell.pid == GetConnectionUnixProcessID("org.gnome.Shell"), starttime == /proc/<pid>/stat f22;
-//   ids/stable_sequence unique, stacking_index a permutation, at most one has_focus.
+//   ids/stable_sequence unique, stacking_index a permutation, at most one has_focus;
+//   gtk_window_object_path: <app path>/window/<n>, unique, on the N-1 Gtk.ApplicationWindows,
+//   "" on the plain window and the dialog (record FR-218).
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import system from 'system';
@@ -21,6 +23,7 @@ const APP_PID = Number(pidArg), N = Number(nArg);
 
 const KEYS = {
     id: 's', stable_sequence: 'u', pid: 'u', app_id: 's', gtk_application_id: 's',
+    gtk_window_object_path: 's',
     sandboxed_app_id: 's', wm_class: 's', window_type: 's', transient_for: 's', client_type: 's',
     frame_rect: '(iiii)', monitor: '(ssss)', workspace: 'i', on_all_workspaces: 'b',
     maximize_flags: 'u', fullscreen: 'b', minimized: 'b', above: 'b', stacking_index: 'u',
@@ -89,7 +92,7 @@ for (const r of recs) {
     const keys = Object.keys(r.types).sort();
     const want = Object.keys(KEYS).sort();
     const tag = `record id=${r.vals.id}`;
-    check(JSON.stringify(keys) === JSON.stringify(want), `${tag}: exactly the 20 keys (${keys.length})`);
+    check(JSON.stringify(keys) === JSON.stringify(want), `${tag}: exactly the 21 keys (${keys.length})`);
     const bad = want.filter(k => r.types[k] !== KEYS[k]).map(k => `${k}:${r.types[k]}`);
     check(bad.length === 0, `${tag}: types ${bad.length ? bad.join(' ') : 'ok'}`);
     check(/^[0-9]+$/.test(r.vals.id), `${tag}: id is a decimal string`);
@@ -127,6 +130,19 @@ check(noGtkApp.length === 1, `exactly one app record with gtk_application_id "" 
 check(app.filter(r => r.vals.gtk_application_id === appId).length === N,
     `${N} app records with gtk_application_id ${appId}`);
 check(app.filter(r => r.vals.window_type === 'NORMAL').length >= N, `at least ${N} NORMAL app records`);
+
+// --- gtk_window_object_path (v1.2, record FR-218)
+const appPath = `/${appId.replaceAll('.', '/')}/window/`;
+const withPath = app.filter(r => r.vals.gtk_window_object_path !== '');
+check(withPath.length === N - 1, `${N - 1} app records with gtk_window_object_path (got ${withPath.length})`);
+check(withPath.every(r => r.vals.gtk_window_object_path.startsWith(appPath) &&
+    /^[0-9]+$/.test(r.vals.gtk_window_object_path.slice(appPath.length))),
+`gtk_window_object_path is ${appPath}<n> (${withPath.map(r => r.vals.gtk_window_object_path).join(', ')})`);
+check(new Set(withPath.map(r => r.vals.gtk_window_object_path)).size === withPath.length,
+    'gtk_window_object_path unique');
+check(noGtkApp.every(r => r.vals.gtk_window_object_path === '') &&
+    children.every(r => r.vals.gtk_window_object_path === ''),
+'gtk_window_object_path "" on the plain window and the dialog');
 
 print(`check-windows: ${failed ? `${failed} failed` : 'all passed'}`);
 system.exit(failed ? 1 : 0);

@@ -107,18 +107,59 @@ func TestLaunchDBusError(t *testing.T) {
 	}
 }
 
+// restore FR-302a: the first location in a new window (org.gtk.Application
+// .Open, hint "new-window"), then the other tabs with ShowFolders.
 func TestLaunchNautilus(t *testing.T) {
 	s, c, _ := newTest(nil, nil)
-	l := resolve.Launch{Method: resolve.MethodNautilus, Locations: []string{"file:///home/u", "file:///tmp"}}
+	l := resolve.Launch{Method: resolve.MethodNautilus, BusName: "org.gnome.Nautilus", ObjectPath: "/org/gnome/Nautilus",
+		Locations: []string{"file:///home/u", "file:///tmp", "file:///srv"}}
+	if w, err := s.Launch(context.Background(), l); err != nil || w != "" {
+		t.Fatalf("Launch: %q %v", w, err)
+	}
+	want := []call{
+		{"org.gnome.Nautilus", "/org/gnome/Nautilus", gtkOpen, []any{[]string{"file:///home/u"}, "new-window", map[string]dbus.Variant{}}},
+		{fileManagerName, fileManagerPath, showFolders, []any{[]string{"file:///tmp", "file:///srv"}, ""}},
+	}
+	if !reflect.DeepEqual(c.calls, want) {
+		t.Fatalf("calls %+v", c.calls)
+	}
+	if got := dbus.SignatureOf(c.calls[0].args...).String(); got != "assa{sv}" {
+		t.Errorf("Open signature %s", got)
+	}
+	if got := dbus.SignatureOf(c.calls[1].args...).String(); got != "ass" {
+		t.Errorf("ShowFolders signature %s", got)
+	}
+}
+
+// One location: no ShowFolders call.
+func TestLaunchNautilusOneLocation(t *testing.T) {
+	s, c, _ := newTest(nil, nil)
+	l := resolve.Launch{Method: resolve.MethodNautilus, BusName: "org.gnome.Nautilus", ObjectPath: "/org/gnome/Nautilus",
+		Locations: []string{"file:///home/u"}}
 	if _, err := s.Launch(context.Background(), l); err != nil {
 		t.Fatal(err)
 	}
-	want := []call{{fileManagerName, fileManagerPath, showFolders, []any{[]string{"file:///home/u", "file:///tmp"}, ""}}}
-	if !reflect.DeepEqual(c.calls, want) {
+	if len(c.calls) != 1 || c.calls[0].method != gtkOpen {
 		t.Errorf("calls %+v", c.calls)
 	}
-	if got := dbus.SignatureOf(c.calls[0].args...).String(); got != "ass" {
-		t.Errorf("ShowFolders signature %s", got)
+}
+
+// Open fails: launch failed, no ShowFolders. ShowFolders fails: the window
+// was opened; a warning, no error.
+func TestLaunchNautilusErrors(t *testing.T) {
+	l := resolve.Launch{Method: resolve.MethodNautilus, BusName: "org.gnome.Nautilus", ObjectPath: "/org/gnome/Nautilus",
+		Locations: []string{"file:///a", "file:///b"}}
+	s, c, _ := newTest(map[string]error{gtkOpen: dbus.Error{Name: "org.freedesktop.DBus.Error.ServiceUnknown", Body: []any{"x"}}}, nil)
+	if _, err := s.Launch(context.Background(), l); err == nil || !strings.Contains(err.Error(), "could not open Files") || len(c.calls) != 1 {
+		t.Errorf("Open error: err %v, calls %+v", err, c.calls)
+	}
+	s, _, _ = newTest(map[string]error{showFolders: dbus.Error{Name: "org.freedesktop.DBus.Error.Failed", Body: []any{"y"}}}, nil)
+	if w, err := s.Launch(context.Background(), l); err != nil || !strings.Contains(w, "Files tabs not opened") {
+		t.Errorf("ShowFolders error: warning %q err %v", w, err)
+	}
+	s, _, _ = newTest(nil, nil)
+	if _, err := s.Launch(context.Background(), resolve.Launch{Method: resolve.MethodNautilus}); err == nil {
+		t.Error("no locations: no error")
 	}
 }
 

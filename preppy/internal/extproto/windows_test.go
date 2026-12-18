@@ -211,20 +211,58 @@ func TestWindowsRequiredKeysMinor0(t *testing.T) {
 	}
 }
 
-func TestWindowsRequiredKeysHigherMinorUsesHighestKnownRow(t *testing.T) {
-	want := sorted(RequiredKeys(0))
-	if len(want) != 20 {
-		t.Fatalf("RequiredKeys(0) has %d keys, want 20", len(want))
+func TestWindowsRequiredKeysMinor1SameAsMinor0(t *testing.T) {
+	if got := sorted(RequiredKeys(1)); !slices.Equal(got, sorted(requiredV0)) {
+		t.Fatalf("RequiredKeys(1) = %q, want the minor 0 row %q", got, sorted(requiredV0))
 	}
-	for _, minor := range []uint32{1, 7, ^uint32(0)} {
+}
+
+func TestWindowsRequiredKeysMinor2AddsObjectPath(t *testing.T) {
+	want := sorted(append(slices.Clone(requiredV0), "gtk_window_object_path"))
+	if got := sorted(RequiredKeys(2)); !slices.Equal(got, want) {
+		t.Fatalf("RequiredKeys(2) = %q, want %q", got, want)
+	}
+}
+
+func TestWindowsRequiredKeysHigherMinorUsesHighestKnownRow(t *testing.T) {
+	want := sorted(RequiredKeys(2))
+	if len(want) != 21 {
+		t.Fatalf("RequiredKeys(2) has %d keys, want 21", len(want))
+	}
+	for _, minor := range []uint32{3, 7, ^uint32(0)} {
 		if got := sorted(RequiredKeys(minor)); !slices.Equal(got, want) {
 			t.Errorf("RequiredKeys(%d) = %q, want highest known row %q", minor, got, want)
 		}
 	}
 	// A record with exactly the known keys is accepted from a newer extension.
-	w := parseOne(t, 7, editorRec())
+	w := parseOne(t, 7, editorRec().with("gtk_window_object_path", "/org/gnome/TextEditor/window/1"))
 	if w.ID != "3312616035" {
 		t.Errorf("minor 7: ID = %q, want %q", w.ID, "3312616035")
+	}
+}
+
+func TestWindowsGtkWindowObjectPath(t *testing.T) {
+	// Minor 2: required, carried; "" is the absent value.
+	w := parseOne(t, 2, editorRec().with("gtk_window_object_path", "/org/gnome/Nautilus/window/3"))
+	if p, ok := w.GtkWindowObjectPath(); !ok || p != "/org/gnome/Nautilus/window/3" {
+		t.Errorf("minor 2: GtkWindowObjectPath() = %q, %v", p, ok)
+	}
+	w = parseOne(t, 2, editorRec().with("gtk_window_object_path", ""))
+	if _, ok := w.GtkWindowObjectPath(); ok {
+		t.Error(`minor 2, "": ok = true, want false`)
+	}
+	// Minor 2 without the key: the whole reply is rejected.
+	if _, err := ParseWindows(2, wire(t, editorRec())); !errors.Is(err, ErrMissingKey) {
+		t.Errorf("minor 2 without gtk_window_object_path: err = %v, want ErrMissingKey", err)
+	}
+	// Minor 2 with the wrong type.
+	if _, err := ParseWindows(2, wire(t, editorRec().with("gtk_window_object_path", uint32(1)))); !errors.Is(err, ErrWrongType) {
+		t.Errorf("minor 2, type u: err = %v, want ErrWrongType", err)
+	}
+	// Minor 1: not required, and not read even when sent.
+	w = parseOne(t, 1, editorRec().with("gtk_window_object_path", "/org/gnome/Nautilus/window/3"))
+	if _, ok := w.GtkWindowObjectPath(); ok {
+		t.Error("minor 1: GtkWindowObjectPath() ok = true, want false")
 	}
 }
 

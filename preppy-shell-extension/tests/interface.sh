@@ -7,7 +7,7 @@
 #   - Version is type "u", access "read"; the Preppy1 interface has no <signal>;
 #   - Preppy1 has only the GetWindows and PlaceWindow (v1.1) methods and the Version
 #     property, nothing about titles;
-#   - Properties.Get Version from gdbus succeeds and is uint32 1 (v1.1, restore T-302);
+#   - Properties.Get Version from gdbus succeeds and is uint32 2 (v1.2, record FR-218);
 #   - GetWindows and PlaceWindow from gdbus -> AccessDenied (gdbus is not an allowed
 #     caller, FR-102, docs/protocol.md §2.2);
 #   - well-known names on the bus are the same with the extension enabled and disabled.
@@ -61,8 +61,8 @@ grep -qi 'title' <<<"$block" && fail "$IFACE mentions a title" || ok "no title m
 out=$(timeout 10 gdbus call --session --dest $DEST --object-path $OBJ \
     --method org.freedesktop.DBus.Properties.Get $IFACE Version 2>&1); rc=$?
 echo "Properties.Get Version: rc=$rc $out"
-[ "$rc" -eq 0 ] && [ "$out" = "(<uint32 1>,)" ] && ok "Version = uint32 1" \
-    || fail "Properties.Get Version: rc=$rc '$out', want '(<uint32 1>,)'"
+[ "$rc" -eq 0 ] && [ "$out" = "(<uint32 2>,)" ] && ok "Version = uint32 2" \
+    || fail "Properties.Get Version: rc=$rc '$out', want '(<uint32 2>,)'"
 
 # --- GetWindows from gdbus -> AccessDenied (gdbus is not an allowed caller, FR-102)
 out=$(timeout 10 gdbus call --session --dest $DEST --object-path $OBJ --method $IFACE.GetWindows 2>&1); rc=$?

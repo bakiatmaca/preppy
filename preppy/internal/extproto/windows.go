@@ -109,6 +109,7 @@ type Window struct {
 	transientFor     string
 	workspace        int32
 	monitor          Monitor
+	gtkWindowPath    string
 }
 
 // PID returns pid; ok is false for the "absent" value 0.
@@ -120,6 +121,12 @@ func (w Window) AppID() (id string, ok bool) { return w.appID, w.appID != "" }
 // GtkApplicationID returns gtk_application_id; ok is false for "".
 func (w Window) GtkApplicationID() (id string, ok bool) {
 	return w.gtkApplicationID, w.gtkApplicationID != ""
+}
+
+// GtkWindowObjectPath returns gtk_window_object_path (extension 1.2); ok is
+// false for "" and for an older extension, which does not send it.
+func (w Window) GtkWindowObjectPath() (path string, ok bool) {
+	return w.gtkWindowPath, w.gtkWindowPath != ""
 }
 
 // SandboxedAppID returns sandboxed_app_id; ok is false for "".
@@ -140,17 +147,30 @@ func (w Window) Workspace() (index int32, ok bool) { return w.workspace, w.works
 // "no monitor" (ok false); empty vendor, product or serial do not.
 func (w Window) Monitor() (m Monitor, ok bool) { return w.monitor, w.monitor.Connector != "" }
 
-// requiredByMinor holds the required keys per extension minor version
-// (docs/protocol.md §2.3, one entry per table row). Each row holds all keys of
-// the earlier rows: removing a key is an incompatible change (§4).
+// MinWindowObjectPathMinor is the oldest extension minor version whose
+// window record carries gtk_window_object_path (docs/protocol.md §2.3, v1.2).
+const MinWindowObjectPathMinor uint32 = 2
+
+// requiredByMinor holds the required keys per extension minor version, one
+// entry per minor (docs/protocol.md §2.3 lists only the minors that add keys).
+// Each row holds all keys of the earlier rows: removing a key is an
+// incompatible change (§4).
 var requiredByMinor = [][]string{
-	0: {
+	0: v0Keys(),
+	// v1.1 added PlaceWindow, no key: the same keys as 0.
+	1: v0Keys(),
+	2: append(v0Keys(), "gtk_window_object_path"),
+}
+
+// v0Keys is a copy of the minor 0 row.
+func v0Keys() []string {
+	return []string{
 		"id", "stable_sequence", "pid", "app_id", "gtk_application_id",
 		"sandboxed_app_id", "wm_class", "window_type", "transient_for",
 		"client_type", "frame_rect", "monitor", "workspace", "on_all_workspaces",
 		"maximize_flags", "fullscreen", "minimized", "above", "stacking_index",
 		"has_focus",
-	},
+	}
 }
 
 // RequiredKeys returns the required keys for an extension of minor version
@@ -220,13 +240,14 @@ func boolean(dst func(*Window) *bool) field {
 
 // fields covers every key of every row of requiredByMinor.
 var fields = map[string]field{
-	"id":                 str(func(w *Window) *string { return &w.ID }),
-	"stable_sequence":    u32(func(w *Window) *uint32 { return &w.StableSequence }),
-	"pid":                u32(func(w *Window) *uint32 { return &w.pid }),
-	"app_id":             str(func(w *Window) *string { return &w.appID }),
-	"gtk_application_id": str(func(w *Window) *string { return &w.gtkApplicationID }),
-	"sandboxed_app_id":   str(func(w *Window) *string { return &w.sandboxedAppID }),
-	"wm_class":           str(func(w *Window) *string { return &w.wmClass }),
+	"id":                     str(func(w *Window) *string { return &w.ID }),
+	"stable_sequence":        u32(func(w *Window) *uint32 { return &w.StableSequence }),
+	"pid":                    u32(func(w *Window) *uint32 { return &w.pid }),
+	"app_id":                 str(func(w *Window) *string { return &w.appID }),
+	"gtk_application_id":     str(func(w *Window) *string { return &w.gtkApplicationID }),
+	"sandboxed_app_id":       str(func(w *Window) *string { return &w.sandboxedAppID }),
+	"gtk_window_object_path": str(func(w *Window) *string { return &w.gtkWindowPath }),
+	"wm_class":               str(func(w *Window) *string { return &w.wmClass }),
 	"window_type": {"s", func(w *Window, v dbus.Variant) error {
 		w.WindowType = windowTypes[v.Value().(string)] // absent → WindowTypeUnknown
 		return nil

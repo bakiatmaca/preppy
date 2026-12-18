@@ -8,6 +8,7 @@
       "gtk_application_id": null,
       "sandboxed_app_id": null,
       "client_type": "WAYLAND",
+      "wm_class": null,
       "frame_rect": {
         "x": 0,
         "y": 32,
@@ -28,6 +29,7 @@
       "above": false,
       "has_focus": true,
       "pid": 30,
+      "container": null,
       "process": {
         "pid": 30,
         "start_time": 777,

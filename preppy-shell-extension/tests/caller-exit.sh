@@ -78,7 +78,7 @@ errs=$(grep -c 'JS ERROR' "$LOG")
 kill -0 "$spid" 2>/dev/null && ok "gnome-shell $spid still running" || fail "gnome-shell $spid gone"
 out=$(timeout 10 gdbus call --session --dest $DEST --object-path $OBJ \
     --method org.freedesktop.DBus.Properties.Get $IFACE Version 2>&1)
-[ "$out" = "(<uint32 1>,)" ] && ok "shell answers: Version $out" || fail "Version after exit: $out"
+[ "$out" = "(<uint32 2>,)" ] && ok "shell answers: Version $out" || fail "Version after exit: $out"
 out=$(timeout 15 "$DEV" -m "$CALLER_JS" "${CALL[@]}")
 expect_reply "dev copy still passes the check" "$out"
 

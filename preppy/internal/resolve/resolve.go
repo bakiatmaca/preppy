@@ -33,13 +33,19 @@ const (
 	// MethodTerminal: Argv in Dir opens a terminal window in the recorded
 	// shell's cwd (record FR-217).
 	MethodTerminal Method = "terminal"
-	// MethodNautilus: org.freedesktop.FileManager1.ShowFolders(Locations)
-	// (record FR-218).
+	// MethodNautilus: a new Files window at Locations[0]
+	// (org.gtk.Application.Open with hint "new-window" on BusName/ObjectPath),
+	// then org.freedesktop.FileManager1.ShowFolders(Locations[1:]) for the
+	// other tabs (record FR-218, restore FR-302a; Spike 07).
 	MethodNautilus Method = "nautilus"
 )
 
 // nautilusID is the AppID whose windows reopen at their folders.
 const nautilusID = "org.gnome.Nautilus.desktop"
+
+// NautilusNoLocation is the plan warning of a Files window without recorded
+// locations (absent or ambiguous; FR-302a).
+const NautilusNoLocation = "Files location unknown, opens at the default folder"
 
 // Launch is the resolved way to start one recorded window.
 type Launch struct {
@@ -48,13 +54,13 @@ type Launch struct {
 	Reason string
 	// DesktopID and DesktopFile are the .desktop file used.
 	DesktopID, DesktopFile string
-	// BusName and ObjectPath are for MethodDBus and MethodNautilus' fallback:
-	// the D-Bus name is the desktop id without ".desktop".
+	// BusName and ObjectPath are for MethodDBus and MethodNautilus: the
+	// D-Bus name is the desktop id without ".desktop".
 	BusName, ObjectPath string
 	// Argv and Dir are for MethodExec and MethodTerminal.
 	Argv []string
 	Dir  string
-	// Locations are for MethodNautilus.
+	// Locations are for MethodNautilus: the window's tabs in order.
 	Locations []string
 	// Action is the org.freedesktop.Application action activated instead
 	// of Activate (MethodDBus); "" is Activate.
@@ -77,6 +83,10 @@ type Launch struct {
 	URIs []string
 	// Warnings go to the pre-check report (FR-303).
 	Warnings []string
+	// Container is the toolbox container the application is started in
+	// (toolbox-apps FR-703); "" if not on the toolbox path. Its windows are
+	// matched by wm_class and container (FR-707).
+	Container string
 }
 
 // Env is the outside world of Resolve.
@@ -89,6 +99,10 @@ type Env struct {
 	// LookPath reports whether a program name is found in PATH (or an
 	// absolute path exists and is executable).
 	LookPath func(string) bool
+	// ContainerExists reports whether a toolbox container exists (it may
+	// be stopped; toolbox-apps FR-706, tasks.md K-T2). err: it could not
+	// be checked. nil: not checked.
+	ContainerExists func(name string) (bool, error)
 }
 
 // terminalFlags opens a new window of a known terminal in a directory, when
@@ -108,13 +122,21 @@ var terminalFlags = map[string]func(dir string) []string{
 //  2. the .desktop file in the XDG data directories (Flatpak exports too);
 //     missing, Hidden, Type ≠ Application, not shown in XDG_CURRENT_DESKTOP,
 //     TryExec not found → skip;
-//  3. Nautilus with recorded locations → nautilus;
+//  3. Nautilus with recorded locations → nautilus (FR-302a); without, a
+//     warning and the normal start below;
 //  4. a process with recorded terminals → terminal in the shell's cwd
 //     (home and a warning if ambiguous, unknown or gone);
 //  5. DBusActivatable=true → dbus; else exec of Exec= with no files;
 //  6. for dbus and exec, the documents of the recorded argv (withDocuments,
 //     open-documents FR-501…FR-503).
+//
+// A window whose process ran in a toolbox container takes the toolbox path
+// instead, even when its AppID names a .desktop file (resolveToolbox;
+// toolbox-apps FR-703).
 func Resolve(w record.Window, env Env) Launch {
+	if w.Container != nil && *w.Container != "" {
+		return resolveToolbox(w, env)
+	}
 	id, why := desktopID(w)
 	if id == "" {
 		return Launch{Reason: why}
@@ -127,17 +149,7 @@ func Resolve(w record.Window, env Env) Launch {
 		return Launch{DesktopID: id, Reason: "no .desktop file: " + id}
 	}
 	l := Launch{DesktopID: id, DesktopFile: e.File}
-	switch {
-	case e.bool("Hidden"):
-		l.Reason = ".desktop is hidden (Hidden=true)"
-	case e.str("Type") != "Application":
-		l.Reason = ".desktop Type is not Application: " + e.str("Type")
-	case !shownIn(e, env.Getenv("XDG_CURRENT_DESKTOP")):
-		l.Reason = "not shown on this desktop (OnlyShowIn/NotShowIn)"
-	case e.str("TryExec") != "" && !env.LookPath(e.str("TryExec")):
-		l.Reason = "TryExec not found: " + e.str("TryExec")
-	}
-	if l.Reason != "" {
+	if l.Reason = unusable(e, env); l.Reason != "" {
 		return l
 	}
 	l.BusName = strings.TrimSuffix(id, ".desktop")
@@ -147,7 +159,12 @@ func Resolve(w record.Window, env Env) Launch {
 	if id == nautilusID && len(w.Locations) > 0 {
 		l.Method = MethodNautilus
 		l.Locations = append([]string(nil), w.Locations...)
-		l.Command = "Files: " + strings.Join(w.Locations, ", ")
+		l.Command = "Files: " + w.Locations[0]
+		if n := len(w.Locations) - 1; n == 1 {
+			l.Command += " (+1 tab)"
+		} else if n > 1 {
+			l.Command += fmt.Sprintf(" (+%d tabs)", n)
+		}
 		for _, loc := range w.Locations {
 			if !strings.HasPrefix(loc, "file://") {
 				// Security audit V-04: Files will connect to it.
@@ -156,22 +173,25 @@ func Resolve(w record.Window, env Env) Launch {
 		}
 		return l
 	}
+	// A Files window without locations opens without documents
+	// (open-documents FR-505): the argv is of the Files process, i.e. of its
+	// first window only.
+	docs := withDocuments
+	if id == nautilusID {
+		l.Warnings = append(l.Warnings, NautilusNoLocation)
+		docs = func(l Launch, _ entry, _ record.Window, _ Env) Launch { return l }
+	}
 
 	if w.Process != nil && len(w.Process.Terminals) > 0 {
 		return terminal(l, e, w.Process, env, home)
 	}
 
-	if slices.Contains(e.list("Actions"), "new-window") && e.str(newWindowExec) != "" {
-		l.NewWindow = true
-		if argv, err := execArgv(e.str(newWindowExec), e); err == nil {
-			l.NewWindowArgv = argv
-		}
-	}
+	newWindow(&l, e)
 
 	if e.bool("DBusActivatable") {
 		l.Method = MethodDBus
 		l.Command = "D-Bus activation: " + l.BusName
-		return withDocuments(l, e, w, env)
+		return docs(l, e, w, env)
 	}
 	argv, err := execArgv(e.str("Exec"), e)
 	if err != nil {
@@ -185,7 +205,18 @@ func Resolve(w record.Window, env Env) Launch {
 		l.Dir = p
 	}
 	l.Command = strings.Join(redact.Argv(argv), " ")
-	return withDocuments(l, e, w, env)
+	return docs(l, e, w, env)
+}
+
+// newWindow sets NewWindow and NewWindowArgv from e's "new-window" action
+// (FR-302).
+func newWindow(l *Launch, e entry) {
+	if slices.Contains(e.list("Actions"), "new-window") && e.str(newWindowExec) != "" {
+		l.NewWindow = true
+		if argv, err := execArgv(e.str(newWindowExec), e); err == nil {
+			l.NewWindowArgv = argv
+		}
+	}
 }
 
 // NewWindowAction is the .desktop action that opens a new window of a

@@ -103,6 +103,14 @@
 - **Verification:** the user's observation + the comparison. If it does not work, the user is asked whether to remove these two states from FR-306.
 - **Result (2026-12-15):** maximize and fullscreen come back in a real session (`GetWindows` = recording). In addition, the terminal path was tried in a real session: `ptyxis --new-window -d /tmp`, the window at the recorded position, the `/tmp` tab correct, scope `app-preppy-org.gnome.Ptyxis-<pid>`. **Known limitation (user decision):** when Ptyxis's `restore-session` setting is on and it is started with no window open, it also opens its own saved session; `--new-window -d` is added to the same window as a tab → an extra tab. Half-screen tiling (`maximize_flags` 2) comes back untiled. Both were suggested for the design.md risk table.
 
+#### T-314 · Files: one new window per recorded window (FR-302a) — ✅ done (2026-12-18)
+- **Trigger:** Spike 07: `ShowFolders` adds tabs to an open Files window; `org.gtk.Application.Open(uris, "new-window", {})` opens a new window per URI. FR-302a added with the user's approval (2026-12-18).
+- **Files:** `internal/resolve/resolve.go` (+ tests): command `Files: <first> (+N tabs)`; a Files window without locations gets `NautilusNoLocation` and no documents from the argv (open-documents FR-505: the argv is of the Files process, i.e. its first window); `internal/launch/launch.go` (+ test): `org.gtk.Application.Open([first], "new-window", {})` on the desktop id's bus name, then `ShowFolders(rest)`; a `ShowFolders` error is a warning (the window is open). `tools/vm-restore-test.sh`: step 10.
+- **Covers:** FR-302a; AC-302a, AC-302b.
+- **Depends on:** record T-215
+- **Verification:** CHECK `&& go test ./...` ✅; `tools/vm-restore-test.sh` RESULT: PASS (2026-12-18: three Files windows `[a]`, `[b, c]`, `[d]` → `OpenWindowsWithLocations` the same three lists, each placed; AC-302b warning on both). **Not verified:** which window `ShowFolders` gives the tabs to in a real session when focus changes between the two calls (Spike 07).
+- **Real session (2026-12-18, package 0.3.0-3, extension Version 2):** the user recorded three Files windows (`~/rpmbuild/RPMS/x86_64`, `~/Documents`, `starred:///`) and restored them: each reopened in its own window at its own location (user's observation; `recording.json` and `OpenWindowsWithLocations` read-only: three windows, none ambiguous). No window had a second tab, so the tab case is still verified only in the nested shell.
+
 ## To list when done
 
 - Decisions that are hard to change after the lock: the plan/result record keys (§3.2), the `status` values, exit codes 17–20, the `PlaceWindow` keys (§2.6).

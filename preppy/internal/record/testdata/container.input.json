@@ -1,0 +1,13 @@
+{
+  "comment": "AC-701, AC-702b (toolbox-apps): window 1 runs in toolbox dev-vscode: container and wm_class are kept; window 2 runs on the host: both null (wm_class is not kept, F-12).",
+  "begin_ids": [],
+  "end": [
+    {"id": "1", "stable_sequence": 1, "pid": 40, "app_id": "window:4", "wm_class": "com.microsoft.VSCode"},
+    {"id": "2", "stable_sequence": 2, "pid": 50, "app_id": "org.gnome.TextEditor.desktop", "wm_class": "org.gnome.TextEditor"}
+  ],
+  "procs": {
+    "40": {"PID": 40, "StartTime": 11, "Argv": ["/usr/share/code/code"], "Cwd": "/home/u", "TPGID": -1, "Container": "dev-vscode"},
+    "50": {"PID": 50, "StartTime": 12, "Argv": ["gnome-text-editor"], "Cwd": "/home/u", "TPGID": -1}
+  },
+  "monitors": null
+}

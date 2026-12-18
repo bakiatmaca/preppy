@@ -292,3 +292,41 @@ func TestParentPIDs(t *testing.T) {
 		t.Errorf("unknown pid: %v", got)
 	}
 }
+
+// toolbox-apps FR-701: the container name comes from the name= line.
+func TestContainer(t *testing.T) {
+	cases := []struct {
+		name, env, want string
+	}{
+		{"quoted", "engine=\"podman-6.2.1\"\nname=\"dev-vscode\"\nid=\"c4db\"\n", "dev-vscode"},
+		{"unquoted", "name=dev-vscode\n", "dev-vscode"},
+		{"no name", "engine=\"podman-6.2.1\"\nrootless=1\n", ""},
+		{"empty name", "name=\"\"\n", ""},
+		{"bad quotes", "name=\"dev\n", ""},
+		{"slash", "name=\"../x\"\n", ""},
+		{"control char", "name=\"a\\tb\"\n", ""},
+	}
+	for _, c := range cases {
+		m := fstest.MapFS{"100/root/run/.containerenv": file(c.env)}
+		if got := Container(m, 100); got != c.want {
+			t.Errorf("%s: Container = %q, want %q", c.name, got, c.want)
+		}
+	}
+	if got := Container(fstest.MapFS{}, 100); got != "" {
+		t.Errorf("no file: Container = %q, want \"\"", got)
+	}
+}
+
+// Read fills Container; a reused pid keeps nothing (P-06).
+func TestReadContainer(t *testing.T) {
+	m := procFixture()
+	m["100/root/run/.containerenv"] = file("name=\"dev-vscode\"\n")
+	if p := Read(m, 100, nil); p.Container != "dev-vscode" {
+		t.Errorf("Container = %q, want dev-vscode", p.Container)
+	}
+	r := &recordingFS{FS: m}
+	Read(r, 100, nil)
+	if got, want := r.read(), []string{"1", "100", "50"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("read pids %q, want %q", got, want)
+	}
+}

@@ -46,6 +46,9 @@ type Process struct {
 	Parents []Ancestor
 	// Env holds only the FR-210 allowlist.
 	Env map[string]string
+	// Container is the name of the container the process runs in, from
+	// its root/run/.containerenv (specs/toolbox-apps FR-701); "" if none.
+	Container string
 	// Terminals are the shells below the process (FR-217); Read does not
 	// fill it: the daemon sets it from Terminals.
 	Terminals []Terminal
@@ -67,8 +70,8 @@ type procStat struct {
 }
 
 // Read returns the context of pid. It reads /proc/<pid>/{stat,exe,cwd,
-// cmdline,cgroup,environ} and the stat file of each parent; nothing else
-// (FR-207). byID maps serial device paths to by-id paths (see ByID).
+// cmdline,cgroup,environ,root/run/.containerenv} and the stat file of each
+// parent; nothing else (FR-207, toolbox-apps FR-701). byID maps serial device paths to by-id paths (see ByID).
 func Read(proc fs.FS, pid uint32, byID map[string]string) Process {
 	p := Process{PID: pid, TPGID: -1}
 	dir := strconv.FormatUint(uint64(pid), 10)
@@ -96,6 +99,7 @@ func Read(proc fs.FS, pid uint32, byID map[string]string) Process {
 	if b, err := fs.ReadFile(proc, dir+"/environ"); err == nil {
 		p.Env = filterEnv(b)
 	}
+	p.Container = Container(proc, pid)
 	// If the process ended and the pid was reused while the files were
 	// read, they may belong to two processes: keep nothing (security audit
 	// P-06).
@@ -105,6 +109,47 @@ func Read(proc fs.FS, pid uint32, byID map[string]string) Process {
 		}
 	}
 	return p
+}
+
+// containerEnv is the file podman puts in the root of every container; seen
+// through /proc/<pid>/root it tells whether pid runs in one.
+const containerEnv = "root/run/.containerenv"
+
+// Container returns the name of the container pid runs in: the name= line
+// of /proc/<pid>/root/run/.containerenv, with its quotes removed
+// (toolbox-apps FR-701). "" if pid runs in no container, the file cannot be
+// read or has no name. Only that file is read.
+func Container(proc fs.FS, pid uint32) string {
+	b, err := fs.ReadFile(proc, strconv.FormatUint(uint64(pid), 10)+"/"+containerEnv)
+	if err != nil {
+		return ""
+	}
+	return containerName(b)
+}
+
+// containerName parses the name= line of a .containerenv file. A value in
+// double quotes is unquoted (strconv.Unquote, as podman writes it with %q);
+// an unquoted value is taken as it is. A name with a control character or
+// "/" is no container name: "".
+func containerName(b []byte) string {
+	for _, line := range strings.Split(string(b), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok || k != "name" {
+			continue
+		}
+		if strings.HasPrefix(v, `"`) {
+			u, err := strconv.Unquote(v)
+			if err != nil {
+				return ""
+			}
+			v = u
+		}
+		if v == "" || strings.ContainsAny(v, "/") || strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			return ""
+		}
+		return v
+	}
+	return ""
 }
 
 // ParentPIDs returns the parent processes of pid, nearest first; nil if pid

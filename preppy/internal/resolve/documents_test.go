@@ -314,6 +314,12 @@ func TestResolveDocumentsTerminalNautilus(t *testing.T) {
 	if l := Resolve(nw, env); l.Documents != nil || l.URIs != nil || l.Method != MethodNautilus {
 		t.Errorf("nautilus: %+v", l)
 	}
+	// Without locations (restore FR-302a): the normal start, still no
+	// documents from the argv of the Files process.
+	nw.Locations, nw.LocationsAmbiguous = nil, true
+	if l := Resolve(nw, env); l.Documents != nil || l.URIs != nil || l.Method != MethodDBus {
+		t.Errorf("nautilus without locations: %+v", l)
+	}
 }
 
 // K-D4: a non-local URI is shown as it is.

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"testing"
@@ -26,6 +27,7 @@ type recEnv struct {
 	cfg      string
 	monWarn  string
 	locCalls int
+	locs     map[string][]string // nil: the default single window
 	writeErr error
 	writes   int
 	recorder *Recorder
@@ -54,6 +56,9 @@ func newRecEnv(t *testing.T) *recEnv {
 		},
 		Locations: func(context.Context) (map[string][]string, string) {
 			e.locCalls++
+			if e.locs != nil {
+				return e.locs, ""
+			}
 			return map[string][]string{"/org/gnome/Nautilus/window/1": {"file:///home/u"}}, ""
 		},
 		Getenv: func(k string) string {
@@ -177,11 +182,15 @@ func TestRecorderStop(t *testing.T) {
 	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if doc.SchemaVersion != 3 || len(doc.Windows) != 1 || doc.Windows[0].StableSequence != 3 || len(doc.Monitors) != 1 ||
+	if doc.SchemaVersion != 4 || len(doc.Windows) != 1 || doc.Windows[0].StableSequence != 3 || len(doc.Monitors) != 1 ||
 		doc.Monitors[0].Logical == nil || doc.Monitors[0].Logical.Width != 1280 {
 		t.Fatalf("file = %s", b)
 	}
 	p := doc.Windows[0].Process
+	// A host window: no container, and no wm_class (F-12, toolbox-apps FR-702).
+	if !strings.Contains(string(b), `"wm_class": null`) || !strings.Contains(string(b), `"container": null`) {
+		t.Errorf("wm_class or container written for a host window: %s", b)
+	}
 	// Schema 3: no exe (P-02), and no clear monitor serial (F-07).
 	if strings.Contains(string(b), `"serial": "0x`) {
 		t.Errorf("clear monitor serial in file: %s", b)
@@ -301,6 +310,77 @@ func TestRecorderNautilus(t *testing.T) {
 	}
 }
 
+// nautilusRec is a Nautilus window record; path "" leaves out
+// gtk_window_object_path (extension before 1.2).
+func nautilusRec(id string, seq uint32, path string) map[string]dbus.Variant {
+	w := record(id, seq)
+	w["app_id"] = dbus.MakeVariant("org.gnome.Nautilus.desktop")
+	w["gtk_application_id"] = dbus.MakeVariant("org.gnome.Nautilus")
+	if path != "" {
+		w["gtk_window_object_path"] = dbus.MakeVariant(path)
+	}
+	return w
+}
+
+// AC-218c at Stop: extension 1.2, two Nautilus windows: each gets its own
+// folders (tabs in order), no warning.
+func TestRecorderNautilusByPath(t *testing.T) {
+	e := newRecEnv(t)
+	e.shell.version = 2
+	for _, r := range e.shell.recs {
+		r["gtk_window_object_path"] = dbus.MakeVariant("")
+	}
+	e.recorder.Start()
+	e.shell.recs = append(e.shell.recs,
+		nautilusRec("3312616037", 3, "/org/gnome/Nautilus/window/2"),
+		nautilusRec("3312616038", 4, "/org/gnome/Nautilus/window/1"))
+	e.locs = map[string][]string{
+		"/org/gnome/Nautilus/window/1": {"file:///home/u/b"},
+		"/org/gnome/Nautilus/window/2": {"file:///home/u/a", "file:///home/u/c"},
+	}
+	res, r := e.recorder.Stop("default")
+	expectName(t, "Stop", r, "")
+	if len(res.Warnings) != 0 {
+		t.Errorf("warnings = %q", res.Warnings)
+	}
+	b, _ := os.ReadFile(e.file())
+	var doc struct {
+		Windows []struct {
+			StableSequence uint32   `json:"stable_sequence"`
+			Locations      []string `json:"locations"`
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := map[uint32][]string{}
+	for _, w := range doc.Windows {
+		got[w.StableSequence] = w.Locations
+	}
+	want := map[uint32][]string{3: {"file:///home/u/a", "file:///home/u/c"}, 4: {"file:///home/u/b"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("locations = %v, want %v", got, want)
+	}
+	if strings.Contains(string(b), "gtk_window_object_path") || strings.Contains(string(b), "/org/gnome/Nautilus/window") {
+		t.Error("object path written to the recording")
+	}
+}
+
+// AC-218d at Stop: extension 1.1, two Nautilus windows: no locations, one
+// warning naming 2 windows, success.
+func TestRecorderNautilusOldExtensionWarns(t *testing.T) {
+	e := newRecEnv(t)
+	e.shell.version = 1
+	e.recorder.Start()
+	e.shell.recs = append(e.shell.recs, nautilusRec("3312616037", 3, ""), nautilusRec("3312616038", 4, ""))
+	e.locs = map[string][]string{"/org/gnome/Nautilus/window/1": {"file:///a"}, "/org/gnome/Nautilus/window/2": {"file:///b"}}
+	res, r := e.recorder.Stop("default")
+	expectName(t, "Stop", r, "")
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "Files: 2 windows could not be matched") {
+		t.Errorf("warnings = %q", res.Warnings)
+	}
+}
+
 // AC-214: a new daemon (new Recorder) has no open recording.
 func TestRecorderRestart(t *testing.T) {
 	e := newRecEnv(t)
@@ -387,5 +467,35 @@ func TestRecorderStopProfile(t *testing.T) {
 		if b, err := os.ReadFile(p); err != nil || string(b) != "old" {
 			t.Errorf("%s changed: %q %v", p, b, err)
 		}
+	}
+}
+
+// AC-701 (unit, toolbox-apps FR-701, FR-702): a window whose process runs in
+// a toolbox container is written with the container and its wm_class.
+func TestRecorderStopContainer(t *testing.T) {
+	e := newRecEnv(t)
+	proc := procFS()
+	proc["46725/root/run/.containerenv"] = &fstest.MapFile{Data: []byte("engine=\"podman-6.2.1\"\nname=\"dev-vscode\"\n")}
+	e.recorder.deps.Proc = proc
+	e.recorder.Start()
+	e.openWindow("3312616037", 3)
+	_, r := e.recorder.Stop("default")
+	expectName(t, "Stop", r, "")
+	b, err := os.ReadFile(e.file())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Windows []struct {
+			Container *string `json:"container"`
+			WMClass   *string `json:"wm_class"`
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Windows) != 1 || doc.Windows[0].Container == nil || *doc.Windows[0].Container != "dev-vscode" ||
+		doc.Windows[0].WMClass == nil || *doc.Windows[0].WMClass != "org.gnome.TextEditor" {
+		t.Errorf("file = %s", b)
 	}
 }

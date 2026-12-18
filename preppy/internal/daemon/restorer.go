@@ -75,6 +75,10 @@ type RestorerDeps struct {
 	// Parents are the parent processes of a pid, nearest first
 	// (procctx.ParentPIDs; specs/profiles FR-609); nil: not known.
 	Parents func(pid uint32) []uint32
+	// ContainerOf is the container a pid runs in (procctx.Container), for
+	// matching windows on the toolbox path (toolbox-apps FR-707); nil:
+	// such windows are never matched.
+	ContainerOf func(pid uint32) string
 }
 
 // Restorer runs restores (specs/restore FR-304…FR-311): RestorePlan and
@@ -204,7 +208,7 @@ func (r *Restorer) Plan(profile string, caller uint32) (string, restore.Plan, []
 
 	var warns []string
 	snap, res := r.checker.Begin()
-	open := restore.Open{Windows: snap.Windows}
+	open := restore.Open{Windows: snap.Windows, ContainerOf: r.deps.ContainerOf}
 	if caller != 0 && r.deps.Parents != nil {
 		open.Caller = restore.CallerWindow(snap.Windows, r.deps.Parents(caller))
 	}
@@ -338,11 +342,7 @@ func (s *runState) all() ([]restore.Result, []string, extproto.Result) {
 }
 
 func prefix(e restore.Entry) string {
-	app := "(no AppID)"
-	if e.Window.AppID != nil {
-		app = *e.Window.AppID
-	}
-	return fmt.Sprintf("#%d %s: ", e.Window.Order, app)
+	return fmt.Sprintf("#%d %s: ", e.Window.Order, e.Label())
 }
 
 // one launches, matches and places entry i. A non-success result stops the
@@ -373,7 +373,7 @@ func (s *runState) one(i int, e restore.Entry, out *restore.Result) extproto.Res
 		return extproto.Result{}
 	}
 
-	win, ok, res, detail := s.match(before, e.MatchAppID())
+	win, ok, res, detail := s.match(before, e)
 	switch {
 	case res.Name() != "":
 		return res
@@ -415,8 +415,9 @@ func (s *runState) windows() ([]extproto.Window, extproto.Result, string) {
 }
 
 // match polls GetWindows until the entry's window shows up or MatchTimeout
-// passes (FR-305, FR-311). detail is the last GetWindows failure.
-func (s *runState) match(before []string, appID string) (extproto.Window, bool, extproto.Result, string) {
+// passes (FR-305, FR-311, toolbox-apps FR-707). detail is the last
+// GetWindows failure.
+func (s *runState) match(before []string, e restore.Entry) (extproto.Window, bool, extproto.Result, string) {
 	deadline := s.r.deps.Now().Add(MatchTimeout)
 	var last string
 	for {
@@ -426,7 +427,7 @@ func (s *runState) match(before []string, appID string) (extproto.Window, bool, 
 		}
 		if detail != "" {
 			last = detail
-		} else if w, ok := restore.Match(before, ws, appID); ok {
+		} else if w, ok := e.Find(before, ws, s.r.deps.ContainerOf); ok {
 			return w, true, extproto.Result{}, ""
 		}
 		if !s.r.deps.Now().Before(deadline) {

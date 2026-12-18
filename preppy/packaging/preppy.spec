@@ -5,8 +5,8 @@
 # (preppy/ and preppy-shell-extension/ of the same repository).
 
 Name:           preppy
-Version:        0.2.0
-Release:        1%{?dist}
+Version:        0.3.0
+Release:        3%{?dist}
 Summary:        Record and restore the applications of a GNOME session
 
 License:        GPL-2.0-or-later
@@ -91,6 +91,23 @@ EOF
 %{_datadir}/gnome-shell/extensions/preppy@bakiatmaca.github.io/
 
 %changelog
+* Fri Dec 18 2026 krundev <krundev@example.com> - 0.3.0-3
+- Several Files windows reopen each at its own folders and tabs, in their
+  own windows (extension 1.2: gtk_window_object_path; record FR-218,
+  restore FR-302a)
+- ppsave stop and the restore plan warn about Files windows whose folder is
+  unknown
+
+* Fri Dec 18 2026 krundev <krundev@example.com> - 0.3.0-2
+- The plan and result list a toolbox window under the shortcut chosen for it
+
+* Fri Dec 18 2026 krundev <krundev@example.com> - 0.3.0-1
+- Restore applications that run in toolbox containers in their container,
+  through the user's toolbox run shortcut (specs/toolbox-apps)
+- Toolbox windows count as already open only when the same application
+  runs in the same container
+- Recording file format 4; older recordings are not read
+
 * Thu Dec 17 2026 krundev <krundev@example.com> - 0.2.0-1
 - Named profiles: ppsave stop <name>, pprestore [<name>], preppy profiles,
   ppsave forget [<name>]

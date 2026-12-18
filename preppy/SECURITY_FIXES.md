@@ -43,7 +43,7 @@ Also from the extension report, on the daemon side:
 | F-03 | Fixed | Before each call to the shell: `GetNameOwner(org.gnome.Shell)`, then check the owner's process (exe `/usr/bin/gnome-shell`, also ` (deleted)`; same mount namespace; not stopped). The call goes to the owner's unique name. `internal/shellclient/owner.go` | `TestOwnerVerify` |
 | F-04 | Fixed | A recorded workspace above 35 is not sent, with a plan warning. `restore.MaxWorkspace` | `TestPlanWorkspaceLimit` |
 | F-05 | Fixed | FR-207a: no `process` for password managers / authenticators (a table) and private browser windows (`--private-window`, `--incognito` …). `internal/record/private.go` | `TestNormalizePrivate` |
-| F-12 | Fixed | `wm_class` is no longer written (schema 3). The extension still sends it (protocol unchanged) | golden files |
+| F-12 | Fixed | `wm_class` is no longer written (schema 3). The extension still sends it (protocol unchanged). Exception since schema 4 (2026-12-18, user's approval): written only for a window whose process runs in a toolbox container, where restore uses it for matching (specs/toolbox-apps FR-702, FR-707) | golden files |
 
 ## Extension (preppy-shell-extension)
 

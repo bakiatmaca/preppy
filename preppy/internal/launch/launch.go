@@ -44,6 +44,11 @@ const (
 	fileManagerName                 = "org.freedesktop.FileManager1"
 	fileManagerPath dbus.ObjectPath = "/org/freedesktop/FileManager1"
 	showFolders                     = fileManagerName + ".ShowFolders"
+	gtkOpen                         = "org.gtk.Application.Open"
+	// newWindowHint makes Nautilus open each URI of gtkOpen in a new window,
+	// also when the folder is already open (Spike 07). ShowFolders alone
+	// adds tabs to an open window.
+	newWindowHint = "new-window"
 )
 
 // StartFunc starts argv in dir with env, stdin and output on /dev/null, in a
@@ -97,9 +102,21 @@ func (s *Starter) Launch(ctx context.Context, l resolve.Launch) (string, error) 
 		}
 		return "", nil
 	case resolve.MethodNautilus:
-		_, err := s.Caller.Call(ctx, fileManagerName, fileManagerPath, showFolders, 0, l.Locations, "")
+		// restore FR-302a: the first location in a new window, then the
+		// other tabs; ShowFolders adds them to the window opened last.
+		if len(l.Locations) == 0 {
+			return "", errors.New("no Files location")
+		}
+		_, err := s.Caller.Call(ctx, l.BusName, dbus.ObjectPath(l.ObjectPath), gtkOpen, 0,
+			l.Locations[:1], newWindowHint, map[string]dbus.Variant{})
 		if err != nil {
 			return "", fmt.Errorf("could not open Files: %s", callError(err))
+		}
+		if len(l.Locations) > 1 {
+			_, err = s.Caller.Call(ctx, fileManagerName, fileManagerPath, showFolders, 0, l.Locations[1:], "")
+			if err != nil {
+				return fmt.Sprintf("Files tabs not opened: %s", callError(err)), nil
+			}
 		}
 		return "", nil
 	case resolve.MethodExec, resolve.MethodTerminal:

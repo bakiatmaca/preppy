@@ -71,23 +71,29 @@ type Rect struct {
 // it means nothing after a restart (design.md A, Spike 04).
 type Window struct {
 	// Order is the 1-based opening order.
-	Order            int        `json:"order"`
-	StableSequence   uint32     `json:"stable_sequence"`
-	StackingIndex    uint32     `json:"stacking_index"`
-	AppID            *string    `json:"app_id"`
-	GtkApplicationID *string    `json:"gtk_application_id"`
-	SandboxedAppID   *string    `json:"sandboxed_app_id"`
-	ClientType       *string    `json:"client_type"`
-	FrameRect        Rect       `json:"frame_rect"`
-	Monitor          *MonitorID `json:"monitor"`
-	Workspace        *int32     `json:"workspace"`
-	OnAllWorkspaces  bool       `json:"on_all_workspaces"`
-	MaximizeFlags    uint32     `json:"maximize_flags"`
-	Fullscreen       bool       `json:"fullscreen"`
-	Minimized        bool       `json:"minimized"`
-	Above            bool       `json:"above"`
-	HasFocus         bool       `json:"has_focus"`
-	PID              *uint32    `json:"pid"`
+	Order            int     `json:"order"`
+	StableSequence   uint32  `json:"stable_sequence"`
+	StackingIndex    uint32  `json:"stacking_index"`
+	AppID            *string `json:"app_id"`
+	GtkApplicationID *string `json:"gtk_application_id"`
+	SandboxedAppID   *string `json:"sandboxed_app_id"`
+	ClientType       *string `json:"client_type"`
+	// WMClass is the extension's wm_class, kept only when Container is set
+	// (toolbox-apps FR-702; security audit F-12); nil otherwise.
+	WMClass         *string    `json:"wm_class"`
+	FrameRect       Rect       `json:"frame_rect"`
+	Monitor         *MonitorID `json:"monitor"`
+	Workspace       *int32     `json:"workspace"`
+	OnAllWorkspaces bool       `json:"on_all_workspaces"`
+	MaximizeFlags   uint32     `json:"maximize_flags"`
+	Fullscreen      bool       `json:"fullscreen"`
+	Minimized       bool       `json:"minimized"`
+	Above           bool       `json:"above"`
+	HasFocus        bool       `json:"has_focus"`
+	PID             *uint32    `json:"pid"`
+	// Container is the container the process runs in (toolbox-apps
+	// FR-701); nil if none or unknown.
+	Container *string `json:"container"`
 	// Process is the /proc context of PID (FR-207); nil if PID is unknown or
 	// was not read.
 	Process *Process `json:"process"`
@@ -201,9 +207,15 @@ func Normalize(beginIDs []string, end []extproto.Window, procs map[uint32]procct
 		}
 		if pid, ok := w.PID(); ok {
 			rw.PID = &pid
-			if p, ok := procs[pid]; ok && !isPrivate(w, p) {
-				rw.Process = process(p)
-				rw.Process.TerminalsAmbiguous = perPID[pid] > 1 && len(p.Terminals) > 1
+			if p, ok := procs[pid]; ok {
+				if p.Container != "" {
+					rw.Container = nonEmpty(p.Container)
+					rw.WMClass = str(w.WMClass())
+				}
+				if !isPrivate(w, p) {
+					rw.Process = process(p)
+					rw.Process.TerminalsAmbiguous = perPID[pid] > 1 && len(p.Terminals) > 1
+				}
 			}
 		}
 		r.Windows = append(r.Windows, rw)

@@ -13,9 +13,8 @@ import (
 
 // Loaded is a recording file read back (restore FR-301).
 type Loaded struct {
-	// SchemaVersion is 1, 2 or 3. In 1, monitors have no logical geometry
-	// (every Logical is nil) and restore does not scale (FR-303). From 3 on,
-	// monitor serials are keyed hashes (HashSerial): compare them with
+	// SchemaVersion is 4 (toolbox-apps FR-702: older files are refused).
+	// Monitor serials are keyed hashes (HashSerial): compare them with
 	// HashMonitors of the current monitors.
 	SchemaVersion int
 	RecordedAt    time.Time
@@ -25,8 +24,9 @@ type Loaded struct {
 	Digest [sha256.Size]byte
 }
 
-// Supported schema versions, oldest first.
-const minSchemaVersion = 1
+// Supported schema versions, oldest first: only the current one
+// (toolbox-apps FR-702, no backward compatibility).
+const minSchemaVersion = SchemaVersion
 
 // Load parses recording file bytes written by Encode. The error text is the
 // detail of RecordingInvalid (in Turkish, shown as is): bad JSON, a missing or
@@ -44,7 +44,7 @@ func Load(data []byte) (Loaded, error) {
 	}
 	v := *head.SchemaVersion
 	if v < minSchemaVersion || v > SchemaVersion {
-		return Loaded{}, fmt.Errorf("schema_version %d not supported (supported: %d–%d)", v, minSchemaVersion, SchemaVersion)
+		return Loaded{}, fmt.Errorf("schema_version %d not supported (supported: %d)", v, SchemaVersion)
 	}
 	var f file
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -61,11 +61,6 @@ func Load(data []byte) (Loaded, error) {
 	for i, w := range f.Windows {
 		if w.Order != i+1 {
 			return Loaded{}, fmt.Errorf("window %d: order %d, should be %d", i+1, w.Order, i+1)
-		}
-	}
-	if v == 1 {
-		for i := range f.Monitors {
-			f.Monitors[i].Logical = nil
 		}
 	}
 	return Loaded{
