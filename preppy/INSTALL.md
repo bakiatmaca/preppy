@@ -95,14 +95,14 @@ status says nothing about the build; `PIPESTATUS[0]` is the status of
 `rpmbuild`.) The `%check` section runs the Go tests; every package must
 report `ok`. It also runs `desktop-file-validate` on the GUI's `.desktop` file.
 
-Output in `~/rpmbuild/RPMS/x86_64/`: `preppy-0.4.0-1.fc45.x86_64.rpm`, plus
+Output in `~/rpmbuild/RPMS/x86_64/`: `preppy-0.4.0-2.fc45.x86_64.rpm`, plus
 `-debuginfo` and `-debugsource` packages, which you do not need to install.
 The source package is in `~/rpmbuild/SRPMS/`.
 
 ## 4. Check the package (VM)
 
 ```sh
-RPM=~/rpmbuild/RPMS/x86_64/preppy-0.4.0-1.fc45.x86_64.rpm
+RPM=~/rpmbuild/RPMS/x86_64/preppy-0.4.0-2.fc45.x86_64.rpm
 
 toolbox run -c preppy-build rpmlint ~/rpmbuild/SPECS/preppy.spec "$RPM"
 rpm -qlvp "$RPM"
@@ -133,6 +133,7 @@ license, the README and `/usr/lib/.build-id/` links:
 | `/usr/bin/preppy-gui` | 0755 |
 | `/usr/share/preppy-gui/src/` (`main.js`, `mainWindow.js`, `stopWindow.js`, `ui.js`, `daemonClient.js`, `extensionState.js`, `text.js`, `messages.js`) | 0644 |
 | `/usr/share/applications/io.github.bakiatmaca.Preppy.Gui.desktop` | 0644 |
+| `/usr/share/icons/hicolor/scalable/apps/io.github.bakiatmaca.Preppy.Gui.svg` | 0644 |
 | `/usr/share/icons/hicolor/symbolic/apps/io.github.bakiatmaca.Preppy.Gui-symbolic.svg` | 0644 |
 
 ## 5. Install (VM)
@@ -165,7 +166,7 @@ another session (for example SSH) is open.
 First install:
 
 ```sh
-sudo dnf install ~/rpmbuild/RPMS/x86_64/preppy-0.4.0-1.fc45.x86_64.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/preppy-0.4.0-2.fc45.x86_64.rpm
 ```
 
 At the end of the transaction the package prints what is left to do (step 6):
@@ -180,12 +181,12 @@ After an upgrade, log out and back in, and run: systemctl --user stop preppyd
 ```
 
 If the same version and release are already installed (a rebuild of
-`0.4.0-1`), `dnf install` does nothing and only says the package is already
+`0.4.0-2`), `dnf install` does nothing and only says the package is already
 installed. Reinstall it instead, or raise `Release:` in the spec before
 building:
 
 ```sh
-sudo dnf reinstall ~/rpmbuild/RPMS/x86_64/preppy-0.4.0-1.fc45.x86_64.rpm
+sudo dnf reinstall ~/rpmbuild/RPMS/x86_64/preppy-0.4.0-2.fc45.x86_64.rpm
 ```
 
 On an upgrade or a reinstall, a daemon that is already running keeps using the

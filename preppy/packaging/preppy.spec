@@ -6,7 +6,7 @@
 
 Name:           preppy
 Version:        0.4.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Record and restore the applications of a GNOME session
 
 License:        GPL-2.0-or-later
@@ -106,9 +106,14 @@ EOF
 %{_bindir}/preppy-gui
 %{_datadir}/preppy-gui/
 %{_datadir}/applications/io.github.bakiatmaca.Preppy.Gui.desktop
+%{_datadir}/icons/hicolor/scalable/apps/io.github.bakiatmaca.Preppy.Gui.svg
 %{_datadir}/icons/hicolor/symbolic/apps/io.github.bakiatmaca.Preppy.Gui-symbolic.svg
 
 %changelog
+* Sat Dec 19 2026 krundev <krundev@example.com> - 0.4.0-2
+- Preppy has its final application icon, in color, and a new symbolic icon
+- README.md describes the GNOME application and its installation from source
+
 * Fri Dec 18 2026 krundev <krundev@example.com> - 0.4.0-1
 - New GNOME application (Preppy, preppy-gui): profile list, restore plan
   with confirmation, recording mode with a notification and a Stop button

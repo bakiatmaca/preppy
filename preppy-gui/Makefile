@@ -27,16 +27,19 @@ all:
 install:
 	$(INSTALL) -d $(DESTDIR)$(PKGDATADIR)/src $(DESTDIR)$(BINDIR) \
 		$(DESTDIR)$(DATADIR)/applications \
+		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps \
 		$(DESTDIR)$(DATADIR)/icons/hicolor/symbolic/apps
 	$(INSTALL) -m 0644 $(SRC_FILES) $(DESTDIR)$(PKGDATADIR)/src/
 	sed 's|@PKGDATADIR@|$(PKGDATADIR)|g' bin/preppy-gui.in > $(DESTDIR)$(BINDIR)/preppy-gui
 	chmod 0755 $(DESTDIR)$(BINDIR)/preppy-gui
 	$(INSTALL) -m 0644 data/$(APP_ID).desktop $(DESTDIR)$(DATADIR)/applications/
+	$(INSTALL) -m 0644 data/icons/$(APP_ID).svg $(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/
 	$(INSTALL) -m 0644 data/icons/$(APP_ID)-symbolic.svg $(DESTDIR)$(DATADIR)/icons/hicolor/symbolic/apps/
 
 uninstall:
 	rm -f $(addprefix $(DESTDIR)$(PKGDATADIR)/,$(SRC_FILES)) $(DESTDIR)$(BINDIR)/preppy-gui \
 		$(DESTDIR)$(DATADIR)/applications/$(APP_ID).desktop \
+		$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/$(APP_ID).svg \
 		$(DESTDIR)$(DATADIR)/icons/hicolor/symbolic/apps/$(APP_ID)-symbolic.svg
 	-rmdir $(DESTDIR)$(PKGDATADIR)/src $(DESTDIR)$(PKGDATADIR)
 

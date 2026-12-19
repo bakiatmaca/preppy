@@ -5,8 +5,10 @@ hand and reopens them after a cold boot in the same order, in the same place
 and, where possible, in the same starting state.
 
 This directory holds the daemon (`preppyd`, a systemd user service) and the
-command-line client (`preppy`). The GNOME Shell extension lives next to it in the
-same repository, in [preppy-shell-extension](../preppy-shell-extension).
+command-line client (`preppy`). The GNOME Shell extension and the graphical
+application live next to it in the same repository, in
+[preppy-shell-extension](../preppy-shell-extension) and
+[preppy-gui](../preppy-gui).
 
 Requires GNOME Shell 51 on Wayland.
 
@@ -15,11 +17,11 @@ Requires GNOME Shell 51 on Wayland.
 ### Fedora package
 
 ```sh
-sudo dnf install ./preppy-0.4.0-1.fc45.x86_64.rpm
+sudo dnf install ./preppy-0.4.0-2.fc45.x86_64.rpm
 ```
 
-The package contains the daemon, the client and the extension. To build it,
-run `make dist` in both projects, put the two archives in
+The package contains the daemon, the client, the extension and the graphical
+application. To build it, run `make dist` in all three projects, put the three archives in
 `~/rpmbuild/SOURCES/` and run `rpmbuild -ba packaging/preppy.spec`.
 [INSTALL.md](INSTALL.md) gives every step: building in a toolbox, checking
 the package, installing, enabling the extension and verifying the
@@ -34,11 +36,14 @@ dependencies in `vendor/` and builds without network access.
 make                      # in this repository
 sudo make install
 sudo make -C ../preppy-shell-extension install
+sudo make -C ../preppy-gui install
 ```
 
 `PREFIX` (default `/usr`), `BINDIR`, `LIBEXECDIR`, `DATADIR`, `USERUNITDIR`
 and `DESTDIR` can be set on the `make install` line; `sudo make uninstall`
-removes the files again. Use the same `PREFIX` for both projects. The
+removes the files of this project again; run it in the other two projects as
+well. Use the same `PREFIX` for all three projects. The graphical application
+needs `gjs`, GTK 4 and libadwaita 1.5 or later at run time. The
 extension only accepts calls from `/usr/bin/preppyd` or
 `/usr/libexec/preppyd`, so with any other `LIBEXECDIR` the daemon cannot talk
 to the extension.
@@ -52,6 +57,11 @@ Installed files:
 | `/usr/share/dbus-1/services/io.github.bakiatmaca.Preppy.service` | D-Bus activation |
 | `/usr/lib/systemd/user/preppyd.service` | systemd user unit |
 | `/usr/share/gnome-shell/extensions/preppy@bakiatmaca.github.io/` | extension |
+| `/usr/bin/preppy-gui` | launcher of the graphical application |
+| `/usr/share/preppy-gui/` | graphical application |
+| `/usr/share/applications/io.github.bakiatmaca.Preppy.Gui.desktop` | its entry in the applications overview |
+| `/usr/share/icons/hicolor/scalable/apps/io.github.bakiatmaca.Preppy.Gui.svg` | application icon |
+| `/usr/share/icons/hicolor/symbolic/apps/io.github.bakiatmaca.Preppy.Gui-symbolic.svg` | symbolic icon |
 
 ## Enable the extension
 
@@ -107,6 +117,21 @@ Windows that were open before `ppsave start` are not recorded. On restore,
 an application that already has a window is skipped; the terminal window in
 which you run `pprestore` does not count, if it is the only window of that
 terminal.
+
+### Graphical application
+
+Open **Preppy** from the applications overview, or run `preppy-gui`, to do
+the same without a terminal. It uses the same profiles as the CLI.
+
+- **Save** starts a recording and closes the window. Open and arrange your
+  applications, press **Stop** in the "Recording" notification, then choose
+  an existing profile or type a new name. "Discard recording" leaves without
+  saving.
+- Select a profile to see its restore plan; **Restore** runs it.
+
+A notification reports the result and the application quits. If the
+extension is disabled, the application asks before enabling it. To remove a
+profile, use `ppsave forget`.
 
 ### Profiles
 

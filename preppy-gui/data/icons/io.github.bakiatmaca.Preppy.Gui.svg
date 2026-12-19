@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Preppy</title>
+  <desc>Two saved workspace cards with a blue window layout and coral bookmark.</desc>
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34425e"/>
+      <stop offset="1" stop-color="#25314a"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e5f0ff"/>
+      <stop offset="1" stop-color="#cfdfef"/>
+    </linearGradient>
+    <linearGradient id="cobalt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#126ceb"/>
+      <stop offset="1" stop-color="#0756cc"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6267"/>
+      <stop offset="1" stop-color="#f3424c"/>
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(2 1)">
+  <!-- Slightly rotated rear workspace -->
+  <rect x="7" y="20" width="104" height="77" rx="11"
+        transform="rotate(-8 59 58.5)" fill="#1d293f"/>
+  <rect x="7" y="17" width="104" height="77" rx="11"
+        transform="rotate(-8 59 55.5)" fill="url(#back)"/>
+
+  <!-- Front workspace card and lower edge -->
+  <rect x="16" y="37" width="104" height="78" rx="11" fill="#95a9bc"/>
+  <rect x="16" y="33" width="104" height="77" rx="11" fill="url(#front)"/>
+
+  <!-- Three window-layout panes -->
+  <rect x="23" y="43" width="35" height="57" rx="5.5" fill="url(#cobalt)"/>
+  <path d="M 67,43 H 90 V 58 L 101,50 L 112,58 V 67
+           Q 112,73 106,73 H 68 Q 62,73 62,67 V 49 Q 62,43 67,43 Z"
+        fill="#4fc1ef"/>
+  <rect x="62" y="77" width="50" height="23" rx="5.5" fill="#78aefa"/>
+
+  <!-- Saved-layout bookmark, with transparent-seeming separation from the pane -->
+  <path d="M 97,27 H 108 Q 113,27 113,32 V 54 L 102,46 L 91,54 V 32
+           Q 91,27 97,27 Z" fill="#d73542"/>
+  <path d="M 96,25 H 107 Q 112,25 112,30 V 51 L 101,43 L 90,51 V 30
+           Q 90,25 96,25 Z" fill="url(#ribbon)"/>
+  </g>
+</svg>
