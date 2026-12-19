@@ -1,6 +1,14 @@
 # Preppy
 
-GNOME session restore tool. This repository holds four projects side by side:
+GNOME session restore tool. It saves the layout of your open windows as a
+profile, then launches the applications again and puts their windows back in
+place.
+
+![Demo: after login, Preppy restores the "preppy-demo" profile and places three application windows](assets/preppy_restore_demo_v002.gif)
+
+## Repository layout
+
+This repository holds four projects side by side:
 
 | Directory | What it is | Build / test |
 |---|---|---|
@@ -24,6 +32,10 @@ profiles.
 - **Save:** press "Save", open and arrange your applications, then press
   "Stop" in the notification. Save the recording into a new or an existing
   profile, or discard it.
+
+| Profiles | Restore plan | Save layout |
+|:---:|:---:|:---:|
+| <img src="assets/pp_sh_01_open.png" width="260" alt="Profile list with the Save button"> | <img src="assets/pp_sh_02_list.png" width="260" alt="Restore plan of a profile, with pre-check warnings and the Restore button"> | <img src="assets/pp_sh_03_save.png" width="260" alt="Save dialog: new profile name, existing profiles and Discard recording"> |
 
 The work runs in the background. A notification shows the result and the
 application quits. If the GNOME Shell extension is disabled, Preppy asks
