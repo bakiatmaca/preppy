@@ -6,6 +6,38 @@ place.
 
 ![Demo: after login, Preppy restores the "preppy-demo" profile and places three application windows](assets/preppy_restore_demo_v002.gif)
 
+## Why Preppy?
+
+Preppy records only the applications you choose, shows you a plan, and
+reopens them in the same order and place after you approve it, including
+applications that run in toolbox containers.
+
+What Preppy adds compared with
+`Another Window Session Manager` (AWSM):
+
+| | Preppy | AWSM |
+|---|:---:|:---:|
+| **Saving** | | |
+| Record only the windows you open during a recording | ✅ | ❌ |
+| Edit a saved profile in a GUI | ✅ | ❌ text editor |
+| Mask secrets on saved command lines | ✅ pattern based | ❌ |
+| **Restoring** | | |
+| Review a plan with pre-checks before launch | ✅ | ❌ |
+| Reopen in the original opening order | ✅ | ❌ |
+| Reopen several windows of one application | ✅ where supported | ❌ launches it once |
+| Restore fullscreen and minimized states | ✅ | ❌ |
+| Return each window to its own toolbox container | ✅ [with a shortcut](preppy/README.md#applications-in-toolbox-containers) | ❌ container not recorded |
+| Reopen documents, Files locations and terminal directories | ✅ where supported | ❌ [^1] |
+| **Other** | | |
+| Command-line client | ✅ | ❌ |
+| GNOME Shell 51 | ✅ | ❌ up to 49 |
+
+[^1]: Except arguments of applications without a `.desktop` file, which AWSM
+    starts again from the saved command line.
+
+Preppy requires GNOME Shell 51 on Wayland. The table lists differences only
+and was checked against AWSM version 53 in December 2026.
+
 ## Repository layout
 
 This repository holds four projects side by side:
@@ -20,6 +52,11 @@ This repository holds four projects side by side:
 The projects refer to each other with relative paths (`../preppy`,
 `../preppy-shell-extension`, `../preppy-gui`), so keep the directory names as
 they are.
+
+> [!IMPORTANT]
+> **Agentic coding:** use [preppy/](preppy/) as the root project and working
+> directory: start your coding agent there, not in the repository root. Its
+> `AGENTS.md`, specs and agent hooks are in that directory.
 
 ## Graphical application
 
