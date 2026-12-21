@@ -80,7 +80,16 @@ type RestorerDeps struct {
 	// matching windows on the toolbox path (toolbox-apps FR-707); nil:
 	// such windows are never matched.
 	ContainerOf func(pid uint32) string
+	// Write replaces a recording file atomically; NewRestorer sets
+	// record.Write when nil.
+	Write func(path string, data []byte) error
+	// Files excludes the Recorder while a profile is edited
+	// (RecorderDeps.Files); NewRestorer sets one when nil.
+	Files sync.Locker
 }
+
+// ErrNoWindow is RemoveWindow for an order that is not in the plan.
+var ErrNoWindow = errors.New("no such window in the plan")
 
 // Restorer runs restores (specs/restore FR-304…FR-311): RestorePlan and
 // RestoreRun of docs/protocol.md §3.2. It keeps only the last plan, in
@@ -98,6 +107,7 @@ type Restorer struct {
 type storedPlan struct {
 	id       string
 	at       time.Time
+	profile  string
 	path     string
 	plan     restore.Plan
 	monitors []recording.Monitor
@@ -111,6 +121,12 @@ func NewRestorer(checker *Checker, shell PlaceShell, deps RestorerDeps) *Restore
 	}
 	if deps.ReadFile == nil {
 		deps.ReadFile = recording.ReadFile
+	}
+	if deps.Write == nil {
+		deps.Write = recording.Write
+	}
+	if deps.Files == nil {
+		deps.Files = &sync.Mutex{}
 	}
 	return &Restorer{checker: checker, shell: shell, deps: deps}
 }
@@ -136,6 +152,16 @@ func (r *Restorer) leave() {
 	r.mu.Lock()
 	r.active = false
 	r.mu.Unlock()
+}
+
+// Exclusive keeps plans, restores and profile edits out until release is
+// called; ok is false while one of them runs (RestoreActive). The Recorder
+// uses it while it adds to a profile (specs/profile-edit FR-912).
+func (r *Restorer) Exclusive() (release func(), ok bool) {
+	if !r.enter() {
+		return nil, false
+	}
+	return r.leave, true
 }
 
 func (r *Restorer) ctx() (context.Context, context.CancelFunc) {
@@ -180,31 +206,9 @@ func (r *Restorer) Plan(profile string, caller uint32) (string, restore.Plan, []
 	}
 	defer r.leave()
 
-	path, err := recording.ProfilePath(r.deps.Getenv, profile)
-	if err != nil {
-		return "", restore.Plan{}, nil, extproto.RecordingInvalid(err.Error())
-	}
-	data, err := r.deps.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) && profile == recording.DefaultProfile {
-		// A recording made before schema 3 is in the config directory.
-		if legacy, lerr := recording.LegacyPath(r.deps.Getenv); lerr == nil {
-			if d, e := r.deps.ReadFile(legacy); !errors.Is(e, fs.ErrNotExist) {
-				path, data, err = legacy, d, e
-			}
-		}
-	}
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if profile != recording.DefaultProfile {
-			path = "profile " + profile + ": " + path
-		}
-		return "", restore.Plan{}, nil, extproto.RecordingMissing(path)
-	case err != nil:
-		return "", restore.Plan{}, nil, extproto.RecordingInvalid(err.Error())
-	}
-	rec, err := recording.Load(data)
-	if err != nil {
-		return "", restore.Plan{}, nil, extproto.RecordingInvalid(err.Error())
+	path, rec, res := loadProfile(r.deps.Getenv, r.deps.ReadFile, profile)
+	if res.Name() != "" {
+		return "", restore.Plan{}, nil, res
 	}
 
 	var warns []string
@@ -252,7 +256,7 @@ func (r *Restorer) Plan(profile string, caller uint32) (string, restore.Plan, []
 
 	id := r.deps.NewID()
 	r.mu.Lock()
-	r.last = &storedPlan{id: id, at: r.deps.Now(), path: path, plan: plan, monitors: monitors}
+	r.last = &storedPlan{id: id, at: r.deps.Now(), profile: profile, path: path, plan: plan, monitors: monitors}
 	r.mu.Unlock()
 	return id, plan, warns, extproto.Result{}
 }
@@ -264,22 +268,11 @@ func (r *Restorer) Run(id string) ([]restore.Result, []string, extproto.Result) 
 	}
 	defer r.leave()
 
-	r.mu.Lock()
-	sp := r.last
-	r.mu.Unlock()
-	switch {
-	case sp == nil || sp.id != id:
-		return nil, nil, extproto.PlanStale("unknown plan")
-	case r.deps.Now().Sub(sp.at) > PlanTTL:
-		return nil, nil, extproto.PlanStale("plan is older than 10 minutes")
+	sp, _, res := r.stored(id)
+	if res.Name() != "" {
+		return nil, nil, res
 	}
-	data, err := r.deps.ReadFile(sp.path)
-	if err != nil || sha256.Sum256(data) != sp.plan.Digest {
-		return nil, nil, extproto.PlanStale("recording file changed after the plan")
-	}
-	r.mu.Lock()
-	r.last = nil
-	r.mu.Unlock()
+	r.forgetPlan()
 
 	run := &runState{r: r, sp: sp}
 	snap, res := r.checker.Begin()
@@ -295,6 +288,114 @@ func (r *Restorer) Run(id string) ([]restore.Result, []string, extproto.Result) 
 	}
 	run.shell, run.version = snap.Shell, snap.Version
 	return run.all()
+}
+
+// stored is the last plan if its id is id and it is not stale, with the
+// bytes of its recording file (FR-304).
+func (r *Restorer) stored(id string) (*storedPlan, []byte, extproto.Result) {
+	r.mu.Lock()
+	sp := r.last
+	r.mu.Unlock()
+	switch {
+	case sp == nil || sp.id != id:
+		return nil, nil, extproto.PlanStale("unknown plan")
+	case r.deps.Now().Sub(sp.at) > PlanTTL:
+		return nil, nil, extproto.PlanStale("plan is older than 10 minutes")
+	}
+	data, err := r.deps.ReadFile(sp.path)
+	if err != nil || sha256.Sum256(data) != sp.plan.Digest {
+		return nil, nil, extproto.PlanStale("recording file changed after the plan")
+	}
+	return sp, data, extproto.Result{}
+}
+
+func (r *Restorer) forgetPlan() {
+	r.mu.Lock()
+	r.last = nil
+	r.mu.Unlock()
+}
+
+// RemoveWindow removes the window order of the plan id from its profile
+// (ProfileRemoveWindow; specs/profile-edit FR-902…FR-904). remaining is the
+// number of windows left; with 0 the profile was deleted. The plan is stale
+// afterwards. err is ErrNoWindow, or why the profile could not be deleted.
+func (r *Restorer) RemoveWindow(id string, order uint32) (remaining int, res extproto.Result, err error) {
+	if !r.enter() {
+		return 0, extproto.RestoreActive(), nil
+	}
+	defer r.leave()
+	r.deps.Files.Lock()
+	defer r.deps.Files.Unlock()
+
+	sp, data, res := r.stored(id)
+	if res.Name() != "" {
+		return 0, res, nil
+	}
+	rec, err := recording.Load(data)
+	if err != nil { // the same bytes were loaded for the plan
+		return 0, extproto.RecordingInvalid(err.Error()), nil
+	}
+	out, ok := recording.RemoveWindow(rec.Recording, int(order))
+	if !ok {
+		return 0, extproto.Result{}, ErrNoWindow
+	}
+	if len(out.Windows) == 0 {
+		if _, err := recording.ForgetProfile(r.deps.Getenv, sp.profile); err != nil {
+			return 0, extproto.Result{}, err
+		}
+	} else if err := r.deps.Write(sp.path, recording.Encode(out, rec.RecordedAt)); err != nil {
+		return 0, extproto.RecordWriteFailed(err.Error()), nil
+	}
+	r.forgetPlan()
+	return len(out.Windows), extproto.Result{}, nil
+}
+
+// DeleteProfile deletes a profile (ProfileDelete; specs/profile-edit FR-911).
+// One that does not exist is not an error. err is why it could not be deleted.
+func (r *Restorer) DeleteProfile(profile string) (extproto.Result, error) {
+	if !recording.ValidProfile(profile) {
+		return extproto.ProfileInvalid(recording.ProfileNameError(profile)), nil
+	}
+	if !r.enter() {
+		return extproto.RestoreActive(), nil
+	}
+	defer r.leave()
+	r.deps.Files.Lock()
+	defer r.deps.Files.Unlock()
+	_, err := recording.ForgetProfile(r.deps.Getenv, profile)
+	return extproto.Result{}, err
+}
+
+// loadProfile reads the recording of profile (FR-301): its path and content,
+// or RecordingMissing or RecordingInvalid. profile is a valid name.
+func loadProfile(getenv func(string) string, readFile func(string) ([]byte, error), profile string) (string, recording.Loaded, extproto.Result) {
+	path, err := recording.ProfilePath(getenv, profile)
+	if err != nil {
+		return "", recording.Loaded{}, extproto.RecordingInvalid(err.Error())
+	}
+	data, err := readFile(path)
+	if errors.Is(err, fs.ErrNotExist) && profile == recording.DefaultProfile {
+		// A recording made before schema 3 is in the config directory.
+		if legacy, lerr := recording.LegacyPath(getenv); lerr == nil {
+			if d, e := readFile(legacy); !errors.Is(e, fs.ErrNotExist) {
+				path, data, err = legacy, d, e
+			}
+		}
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if profile != recording.DefaultProfile {
+			path = "profile " + profile + ": " + path
+		}
+		return "", recording.Loaded{}, extproto.RecordingMissing(path)
+	case err != nil:
+		return "", recording.Loaded{}, extproto.RecordingInvalid(err.Error())
+	}
+	rec, err := recording.Load(data)
+	if err != nil {
+		return "", recording.Loaded{}, extproto.RecordingInvalid(err.Error())
+	}
+	return path, rec, extproto.Result{}
 }
 
 // runState is one RestoreRun.

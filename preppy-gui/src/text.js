@@ -181,3 +181,30 @@ export function stopSummary(profile, windows, warnings) {
         s += `\n${clean(w)}`;
     return s;
 }
+
+// --- Editing profiles (specs/profile-edit).
+
+// removeQuestion is the confirmation before a plan entry is removed from the
+// profile (FR-901); last: it is the only one (FR-903).
+export function removeQuestion(profile, entry, last) {
+    const heading = `Remove ${appName(entry.app_id)}?`;
+    if (last)
+        return {heading, body: `This is the last window of profile ${clean(profile)}: the profile will be deleted too.`};
+    return {heading, body: `This window is removed from profile ${clean(profile)}. The other windows stay.`};
+}
+
+// deleteQuestion is the confirmation before a profile is deleted (FR-910).
+export function deleteQuestion(profile) {
+    return {heading: `Delete profile ${clean(profile)}?`, body: 'The saved layout is deleted. This cannot be undone.'};
+}
+
+export function addSummary(profile, windows, warnings) {
+    return [`${windows} window(s) added to profile ${clean(profile)}`, ...warnings.map(clean)].join('\n');
+}
+
+// appendEnds: after this result of RecordStopAppend the recording is closed or
+// the daemon is gone; after any other one it is still open (FR-908).
+export function appendEnds(result) {
+    return ['NothingRecorded', 'RecordWriteFailed', 'ShellRestarted', 'NoRecording',
+        'DaemonNotRunning', 'DaemonFailed'].includes(result);
+}

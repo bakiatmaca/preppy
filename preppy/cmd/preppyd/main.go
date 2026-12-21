@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -70,7 +71,10 @@ func serve() error {
 		return err
 	}
 	defer conn.Close()
-	if err := service.Start(conn, newRecorder(conn), newRestorer(conn)); err != nil {
+	// The recorder and the restorer both change profile files.
+	files := &sync.Mutex{}
+	res := newRestorer(conn, files)
+	if err := service.Start(conn, newRecorder(conn, files, res.Exclusive), res); err != nil {
 		return err
 	}
 
@@ -87,7 +91,7 @@ func serve() error {
 // newRecorder wires the recording state machine to the real world: the
 // extension over conn, /proc, /dev, Mutter DisplayConfig, Nautilus and the
 // user's config directory (specs/record T-208).
-func newRecorder(conn *dbus.Conn) *daemon.Recorder {
+func newRecorder(conn *dbus.Conn, files sync.Locker, exclusive func() (func(), bool)) *daemon.Recorder {
 	caller := bus.ConnCaller{Conn: conn}
 	return daemon.NewRecorder(daemon.New(shellclient.New(conn), selfExe()), daemon.RecorderDeps{
 		Proc: procctx.OS(),
@@ -102,6 +106,8 @@ func newRecorder(conn *dbus.Conn) *daemon.Recorder {
 		Now:       time.Now,
 		Write:     record.Write,
 		SerialKey: machineID(),
+		Files:     files,
+		Exclusive: exclusive,
 	})
 }
 
@@ -129,7 +135,7 @@ func selfExe() string {
 // newRestorer wires the restore (specs/restore T-310): the extension over
 // conn, the .desktop files under /, DisplayConfig, and launching in the
 // session environment preppyd was started with (the systemd user manager's).
-func newRestorer(conn *dbus.Conn) *daemon.Restorer {
+func newRestorer(conn *dbus.Conn, files sync.Locker) *daemon.Restorer {
 	caller := bus.ConnCaller{Conn: conn}
 	shell := shellclient.New(conn)
 	env := resolve.Env{
@@ -153,6 +159,7 @@ func newRestorer(conn *dbus.Conn) *daemon.Restorer {
 		Now:                     time.Now,
 		Sleep:                   time.Sleep,
 		SerialKey:               machineID(),
+		Files:                   files,
 		Parents:                 func(pid uint32) []uint32 { return procctx.ParentPIDs(procctx.OS(), pid) },
 		ContainerOf:             func(pid uint32) string { return procctx.Container(procctx.OS(), pid) },
 	})

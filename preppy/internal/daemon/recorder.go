@@ -34,9 +34,19 @@ type RecorderDeps struct {
 	// SerialKey is the key of the monitor serial hash (record.HashSerial):
 	// the machine id.
 	SerialKey []byte
+	// ReadFile reads a recording file; NewRecorder sets record.ReadFile
+	// when nil.
+	ReadFile func(string) ([]byte, error)
+	// Files excludes the Restorer's profile edits while a file is written
+	// (RestorerDeps.Files); NewRecorder sets one when nil.
+	Files sync.Locker
+	// Exclusive keeps plans, restores and profile edits out while windows
+	// are added to a profile (Restorer.Exclusive); nil: nothing to exclude.
+	Exclusive func() (release func(), ok bool)
 }
 
-// StopResult is what a successful Stop reports (RecordStop's out args).
+// StopResult is what a successful Stop or Append reports (RecordStop's out
+// args). Windows is the number of recorded, for Append of added windows.
 type StopResult struct {
 	Path     string
 	Windows  int
@@ -56,6 +66,12 @@ type Recorder struct {
 
 // NewRecorder returns a Recorder with no open recording.
 func NewRecorder(checker *Checker, deps RecorderDeps) *Recorder {
+	if deps.ReadFile == nil {
+		deps.ReadFile = recording.ReadFile
+	}
+	if deps.Files == nil {
+		deps.Files = &sync.Mutex{}
+	}
 	return &Recorder{checker: checker, deps: deps}
 }
 
@@ -113,6 +129,40 @@ func (r *Recorder) Stop(profile string) (StopResult, extproto.Result) {
 	if r.begin == nil {
 		return StopResult{}, extproto.NoRecording()
 	}
+	return r.finish(profile, nil)
+}
+
+// Append finishes the open recording and adds its windows to an existing
+// profile (RecordStopAppend; specs/profile-edit FR-907, FR-908). The profile
+// is read first: RecordingMissing and RecordingInvalid, like RestoreActive
+// and ProfileInvalid, keep the recording open. Otherwise as Stop.
+func (r *Recorder) Append(profile string) (StopResult, extproto.Result) {
+	if !recording.ValidProfile(profile) {
+		return StopResult{}, extproto.ProfileInvalid(recording.ProfileNameError(profile))
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.begin == nil {
+		return StopResult{}, extproto.NoRecording()
+	}
+	if r.deps.Exclusive != nil {
+		release, ok := r.deps.Exclusive()
+		if !ok {
+			return StopResult{}, extproto.RestoreActive()
+		}
+		defer release()
+	}
+	_, old, res := loadProfile(r.deps.Getenv, r.deps.ReadFile, profile)
+	if res.Name() != "" {
+		return StopResult{}, res
+	}
+	return r.finish(profile, &old)
+}
+
+// finish is the common part of Stop and Append: old is the profile the
+// windows are added to, nil to replace the profile. r.mu is held and a
+// recording is open.
+func (r *Recorder) finish(profile string, old *recording.Loaded) (StopResult, extproto.Result) {
 	begin := *r.begin
 
 	end, res := r.checker.End(begin)
@@ -169,7 +219,13 @@ func (r *Recorder) Stop(profile string) (StopResult, extproto.Result) {
 	}
 
 	recording.HashSerials(&rec, r.deps.SerialKey)
-	if err := r.deps.Write(path, recording.Encode(rec, r.deps.Now())); err != nil {
+	added, at := len(rec.Windows), r.deps.Now()
+	if old != nil {
+		rec, at = recording.Append(old.Recording, rec), old.RecordedAt
+	}
+	r.deps.Files.Lock()
+	defer r.deps.Files.Unlock()
+	if err := r.deps.Write(path, recording.Encode(rec, at)); err != nil {
 		return StopResult{}, extproto.RecordWriteFailed(err.Error())
 	}
 	// The new file replaces a recording at the old place (before schema 3),
@@ -180,7 +236,7 @@ func (r *Recorder) Stop(profile string) (StopResult, extproto.Result) {
 			os.Remove(legacy)
 		}
 	}
-	return StopResult{Path: path, Windows: len(rec.Windows), Warnings: warnings}, extproto.Result{}
+	return StopResult{Path: path, Windows: added, Warnings: warnings}, extproto.Result{}
 }
 
 func (r *Recorder) timeout() time.Duration {

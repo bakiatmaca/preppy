@@ -15,7 +15,8 @@ import System from 'system';
 import * as daemon from './daemonClient.js';
 import {MainWindow} from './mainWindow.js';
 import {StopWindow} from './stopWindow.js';
-import {clean, messageFor, restoreSummary, stopSummary} from './text.js';
+import {AddWindow} from './addWindow.js';
+import {clean, messageFor, restoreSummary, stopSummary, addSummary, appendEnds} from './text.js';
 import {alert, choose} from './ui.js';
 
 export const APP_ID = 'io.github.bakiatmaca.Preppy.Gui';
@@ -33,6 +34,9 @@ class PreppyApplication extends Adw.Application {
         this._mode = IDLE;
         this._main = null;
         this._stopWindow = null;
+        // The profile "Add applications" adds to; null: save as a whole
+        // (specs/profile-edit FR-905).
+        this._target = null;
     }
 
     vfunc_startup() {
@@ -114,7 +118,8 @@ class PreppyApplication extends Adw.Application {
 
     // --- Recording (FR-809…FR-812)
 
-    async startRecording(parent) {
+    // target: the profile the windows are added to (specs/profile-edit FR-905).
+    async startRecording(parent, target = null) {
         if (this._mode !== IDLE)
             return;
         try {
@@ -134,6 +139,7 @@ class PreppyApplication extends Adw.Application {
             await alert(parent, 'Could not start the recording', errorText(e));
             return;
         }
+        this._target = target;
         this._enterRecording(false);
     }
 
@@ -148,7 +154,7 @@ class PreppyApplication extends Adw.Application {
                 return;
             }
         }
-        await alert(parent, 'Recording discarded', 'Nothing was saved. Press Save to start a new recording.');
+        await alert(parent, 'Recording discarded', 'Nothing was saved. You can start a new recording now.');
     }
 
     _enterRecording(openStop) {
@@ -161,8 +167,13 @@ class PreppyApplication extends Adw.Application {
 
     _notifyRecording() {
         const n = new Gio.Notification();
-        n.set_title('Recording');
-        n.set_body('Open and arrange your applications, then press Stop.');
+        if (this._target === null) {
+            n.set_title('Recording');
+            n.set_body('Open and arrange your applications, then press Stop.');
+        } else {
+            n.set_title(`Adding to profile ${clean(this._target)}`);
+            n.set_body('Open and arrange the applications to add, then press Stop.');
+        }
         n.set_priority(Gio.NotificationPriority.URGENT);
         n.add_button('Stop', 'app.stop');
         n.set_default_action('app.stop');
@@ -177,7 +188,7 @@ class PreppyApplication extends Adw.Application {
             return;
         }
         this.withdraw_notification('recording');
-        this._stopWindow = new StopWindow(this, {
+        const handlers = {
             onStop: (name, win) => this._stop(name, win),
             onDiscard: win => this._discard(win),
             onCancel: () => {
@@ -185,7 +196,9 @@ class PreppyApplication extends Adw.Application {
                 if (this._mode === RECORDING)
                     this._notifyRecording();
             },
-        });
+        };
+        this._stopWindow = this._target === null
+            ? new StopWindow(this, handlers) : new AddWindow(this, this._target, handlers);
         this._stopWindow.present();
     }
 
@@ -210,17 +223,24 @@ class PreppyApplication extends Adw.Application {
     async _stop(name, win) {
         this._mode = STOPPING;
         let title, body;
+        const adding = this._target !== null;
         try {
-            const {windows, warnings} = await daemon.recordStop(name);
-            title = 'Layout saved';
-            body = stopSummary(name, windows, warnings);
+            if (adding) {
+                const {windows, warnings} = await daemon.recordAppend(name);
+                title = 'Applications added';
+                body = addSummary(name, windows, warnings);
+            } else {
+                const {windows, warnings} = await daemon.recordStop(name);
+                title = 'Layout saved';
+                body = stopSummary(name, windows, warnings);
+            }
         } catch (e) {
-            if (e instanceof daemon.ResultError && e.result === 'ProfileInvalid') {
+            if (e instanceof daemon.ResultError && (adding ? !appendEnds(e.result) : e.result === 'ProfileInvalid')) {
                 this._mode = RECORDING;
                 win.showError(errorText(e));
                 return;
             }
-            title = 'Layout not saved';
+            title = adding ? 'Applications not added' : 'Layout not saved';
             body = errorText(e);
         }
         this._stopWindow = null;

@@ -5,6 +5,7 @@ import {eq, done} from './lib.js';
 import {
     clean, messageFor, validProfile, suggestProfile, profileNameError,
     planRow, planHeading, restoreSummary, stopSummary,
+    removeQuestion, deleteQuestion, addSummary, appendEnds,
 } from '../../src/text.js';
 
 // --- clean (V-03, AC-814)
@@ -68,5 +69,21 @@ eq('restore summary', restoreSummary([{status: 'not_opened'}, {status: 'placed'}
     '2 placed, 1 not opened, 1 new');
 eq('empty restore', restoreSummary([]), 'nothing to restore');
 eq('stop summary', stopSummary('work', 2, ['w1']), '2 window(s) saved to profile work\nw1');
+
+// --- editing profiles (specs/profile-edit FR-901, FR-903, FR-908…FR-910)
+eq('remove question', removeQuestion('work', launch, false), {
+    heading: 'Remove org.gnome.TextEditor.desktop?',
+    body: 'This window is removed from profile work. The other windows stay.',
+});
+eq('remove the last window', removeQuestion('work', {app_id: ''}, true), {
+    heading: 'Remove (no AppID)?',
+    body: 'This is the last window of profile work: the profile will be deleted too.',
+});
+eq('delete question', deleteQuestion('a\x1b').heading, 'Delete profile a\\x1b?');
+eq('add summary', addSummary('work', 2, ['w\n1']), '2 window(s) added to profile work\nw\\x0a1');
+for (const r of ['NothingRecorded', 'RecordWriteFailed', 'ShellRestarted', 'NoRecording'])
+    eq(`${r} ends the recording`, appendEnds(r), true);
+for (const r of ['RecordingMissing', 'RecordingInvalid', 'RestoreActive', 'ProfileInvalid', 'ExtensionBusy'])
+    eq(`${r} keeps the recording`, appendEnds(r), false);
 
 done();

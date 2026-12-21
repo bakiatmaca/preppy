@@ -5,8 +5,8 @@
 # (preppy/, preppy-shell-extension/ and preppy-gui/ of the same repository).
 
 Name:           preppy
-Version:        0.4.0
-Release:        2%{?dist}
+Version:        0.5.0
+Release:        1%{?dist}
 Summary:        Record and restore the applications of a GNOME session
 
 License:        GPL-2.0-or-later
@@ -110,6 +110,11 @@ EOF
 %{_datadir}/icons/hicolor/symbolic/apps/io.github.bakiatmaca.Preppy.Gui-symbolic.svg
 
 %changelog
+* Mon Dec 21 2026 krundev <krundev@example.com> - 0.5.0-1
+- Edit profiles in the GNOME application: remove a window from a profile,
+  add newly opened applications to it, delete a profile (specs/profile-edit)
+- D-Bus interface 1.7: ProfileRemoveWindow, RecordStopAppend, ProfileDelete
+
 * Sat Dec 19 2026 krundev <krundev@example.com> - 0.4.0-2
 - Preppy has its final application icon, in color, and a new symbolic icon
 - README.md describes the GNOME application and its installation from source

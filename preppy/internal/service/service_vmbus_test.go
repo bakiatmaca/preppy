@@ -132,7 +132,10 @@ func TestService(t *testing.T) {
 			"RestorePlan(out s plan_id;out aa{sv} plan;out as warnings;) " +
 			"RestorePlanProfile(in s profile;out s plan_id;out aa{sv} plan;out as warnings;) " +
 			"RestoreRun(in s plan_id;out aa{sv} results;out as warnings;) " +
-			"ListProfiles(out a(stus) profiles;)"
+			"ListProfiles(out a(stus) profiles;) " +
+			"ProfileRemoveWindow(in s plan_id;in u order;out u remaining;) " +
+			"RecordStopAppend(in s profile;out s path;out u windows;out as warnings;) " +
+			"ProfileDelete(in s profile;)"
 		if strings.Join(sigs, " ") != want {
 			t.Errorf("methods = %q, want %q (docs/protocol.md §3.1)", strings.Join(sigs, " "), want)
 		}
@@ -145,13 +148,13 @@ func TestService(t *testing.T) {
 		}
 	})
 
-	t.Run("Version is 6", func(t *testing.T) {
+	t.Run("Version is 7", func(t *testing.T) {
 		v, err := client.Object(BusName, Path).GetProperty(Interface + ".Version")
 		if err != nil {
 			t.Fatalf("Get Version: %v", err)
 		}
-		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 6 {
-			t.Errorf("Version = %v (%s), want uint32 6", v.Value(), v.Signature())
+		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 7 {
+			t.Errorf("Version = %v (%s), want uint32 7", v.Value(), v.Signature())
 		}
 	})
 
@@ -219,6 +222,9 @@ func TestService(t *testing.T) {
 			{"RecordStopProfile", "../x", "ProfileInvalid", "../x"},
 			{"RestorePlanProfile", "../x", "ProfileInvalid", "../x"},
 			{"RecordStopProfile", "coding-work", "NoRecording", ""},
+			{"RecordStopAppend", "../x", "ProfileInvalid", "../x"},
+			{"RecordStopAppend", "coding-work", "NoRecording", ""},
+			{"ProfileDelete", "../x", "ProfileInvalid", "../x"},
 			{"RestorePlanProfile", "coding-work", "RecordingMissing", "/preppy/profiles/coding-work.json"},
 		} {
 			err := client.Object(BusName, Path).Call(Interface+"."+c.method, 0, c.profile).Err
@@ -234,6 +240,19 @@ func TestService(t *testing.T) {
 		var e dbus.Error
 		if !errors.As(err, &e) || e.Name != ErrorPrefix+"PlanStale" {
 			t.Fatalf("RestoreRun error = %#v, want %sPlanStale", err, ErrorPrefix)
+		}
+	})
+
+	// specs/profile-edit AC-911, AC-912 on the bus.
+	t.Run("editing profiles", func(t *testing.T) {
+		obj := client.Object(BusName, Path)
+		err := obj.Call(Interface+".ProfileRemoveWindow", 0, "nope", uint32(1)).Err
+		var e dbus.Error
+		if !errors.As(err, &e) || e.Name != ErrorPrefix+"PlanStale" {
+			t.Errorf("ProfileRemoveWindow error = %#v, want %sPlanStale", err, ErrorPrefix)
+		}
+		if err := obj.Call(Interface+".ProfileDelete", 0, "coding-work").Err; err != nil {
+			t.Errorf("ProfileDelete of a missing profile: %v", err)
 		}
 	})
 

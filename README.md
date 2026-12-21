@@ -32,6 +32,9 @@ profiles.
 - **Save:** press "Save", open and arrange your applications, then press
   "Stop" in the notification. Save the recording into a new or an existing
   profile, or discard it.
+- **Edit:** in the restore plan of a profile, remove single windows with the
+  trash icon, or press "Add applications" to add newly opened ones. The trash
+  icon in the profile list deletes a profile. Every removal asks first.
 
 | Profiles | Restore plan | Save layout |
 |:---:|:---:|:---:|
@@ -39,8 +42,7 @@ profiles.
 
 The work runs in the background. A notification shows the result and the
 application quits. If the GNOME Shell extension is disabled, Preppy asks
-before enabling it. Profiles can only be removed with the CLI
-(`ppsave forget <profile>`).
+before enabling it.
 
 The Fedora package includes the application. After installing, start "Preppy"
 from the applications overview or run `preppy-gui`.
@@ -50,7 +52,8 @@ from the applications overview or run `preppy-gui`.
 Design: [preppy/docs/design.md](preppy/docs/design.md) ·
 Daemon/extension contract: [preppy/docs/protocol.md](preppy/docs/protocol.md) ·
 CLI usage: [preppy/README.md](preppy/README.md) ·
-GUI requirements: [preppy/specs/gui/requirements.md](preppy/specs/gui/requirements.md) ·
+GUI requirements: [preppy/specs/gui/requirements.md](preppy/specs/gui/requirements.md),
+[preppy/specs/profile-edit/requirements.md](preppy/specs/profile-edit/requirements.md) ·
 Installation and packaging: [preppy/INSTALL.md](preppy/INSTALL.md)
 
 License: GPL-2.0-or-later (see [COPYING](COPYING)).

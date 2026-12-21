@@ -13,6 +13,15 @@ export function label(text, props = {}) {
     return new Gtk.Label({label: text, use_markup: false, wrap: true, xalign: 0, selectable: true, ...props});
 }
 
+// deleteButton is the delete icon at the end of a row (specs/profile-edit
+// FR-901, FR-910).
+export function deleteButton(tooltip, onClicked) {
+    const b = new Gtk.Button({icon_name: 'user-trash-symbolic', tooltip_text: tooltip, valign: Gtk.Align.CENTER});
+    b.add_css_class('flat');
+    b.connect('clicked', () => onClicked());
+    return b;
+}
+
 // alert shows a message with one "OK" button; resolves when it is closed.
 export function alert(parent, heading, body) {
     return new Promise(resolve => {

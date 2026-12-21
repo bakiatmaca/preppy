@@ -3,6 +3,7 @@
 package service
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
@@ -71,6 +72,13 @@ func TestMethodsErrors(t *testing.T) {
 	}
 }
 
+func (f fakeRecorder) Append(profile string) (daemon.StopResult, extproto.Result) {
+	if f.profile != nil {
+		*f.profile = "+" + profile
+	}
+	return f.stop, f.res
+}
+
 type fakeRestorer struct {
 	id      string
 	plan    restore.Plan
@@ -81,6 +89,21 @@ type fakeRestorer struct {
 	// profile and caller are the arguments of Plan.
 	profile string
 	caller  uint32
+	// order is the argument of RemoveWindow; deleted that of DeleteProfile.
+	order     uint32
+	deleted   string
+	remaining int
+	err       error
+}
+
+func (f *fakeRestorer) RemoveWindow(id string, order uint32) (int, extproto.Result, error) {
+	f.gotID, f.order = id, order
+	return f.remaining, f.res, f.err
+}
+
+func (f *fakeRestorer) DeleteProfile(profile string) (extproto.Result, error) {
+	f.deleted = profile
+	return f.res, f.err
 }
 
 func (f *fakeRestorer) Plan(profile string, caller uint32) (string, restore.Plan, []string, extproto.Result) {
@@ -188,5 +211,60 @@ func TestRecordCancel(t *testing.T) {
 	m = methods{rec: fakeRecorder{cancelled: &n}, caller: &callerCheck{fakePeer{uid: 1001}, 1000, statFn(nil)}}
 	if err := m.RecordCancel(":1.9"); err == nil || n != 0 {
 		t.Errorf("denied RecordCancel: %v, %d calls", err, n)
+	}
+}
+
+// specs/profile-edit FR-912: the editing methods pass their arguments and
+// results on; only the connection of the plan may remove; a denied caller
+// changes nothing.
+func TestEditMethods(t *testing.T) {
+	var stopped string
+	f := &fakeRestorer{id: "p1", remaining: 2}
+	m := methods{rec: fakeRecorder{profile: &stopped, stop: daemon.StopResult{Path: "/p", Windows: 1}}, res: f, owner: &planOwner{},
+		caller: &callerCheck{fakePeer{uid: 1000, pid: 42}, 1000, statFn(nil)}}
+	m.RestorePlanProfile(":1.5", "work")
+
+	if n, err := m.ProfileRemoveWindow(":1.5", "p1", 3); err != nil || n != 2 || f.gotID != "p1" || f.order != 3 {
+		t.Errorf("ProfileRemoveWindow = %d, %v (%q %d)", n, err, f.gotID, f.order)
+	}
+	f.gotID = ""
+	if _, err := m.ProfileRemoveWindow(":1.6", "p1", 3); err == nil || err.Name != ErrorPrefix+"PlanStale" || f.gotID != "" {
+		t.Errorf("from another connection: %v", err)
+	}
+	if p, n, w, err := m.RecordStopAppend(":1.5", "work"); err != nil || stopped != "+work" || p != "/p" || n != 1 || w == nil {
+		t.Errorf("RecordStopAppend = %q %d %#v %v, profile %q", p, n, w, err, stopped)
+	}
+	if err := m.ProfileDelete(":1.5", "work"); err != nil || f.deleted != "work" {
+		t.Errorf("ProfileDelete: %v, %q", err, f.deleted)
+	}
+
+	f.err = daemon.ErrNoWindow
+	if _, err := m.ProfileRemoveWindow(":1.5", "p1", 9); err == nil || err.Name != "org.freedesktop.DBus.Error.InvalidArgs" {
+		t.Errorf("unknown order: %v", err)
+	}
+	f.err = errors.New("permission denied")
+	if _, err := m.ProfileRemoveWindow(":1.5", "p1", 1); err == nil || err.Name != "org.freedesktop.DBus.Error.Failed" {
+		t.Errorf("failed removal: %v", err)
+	}
+	if err := m.ProfileDelete(":1.5", "work"); err == nil || err.Name != "org.freedesktop.DBus.Error.Failed" || err.Body[0] != "permission denied" {
+		t.Errorf("failed deletion: %v", err)
+	}
+	f.err, f.res = nil, extproto.RestoreActive()
+	if err := m.ProfileDelete(":1.5", "work"); err == nil || err.Name != ErrorPrefix+"RestoreActive" {
+		t.Errorf("deletion during a restore: %v", err)
+	}
+
+	m.caller.uid = 1
+	stopped, f.gotID, f.deleted = "", "", ""
+	_, e1 := m.ProfileRemoveWindow(":1.5", "p1", 1)
+	_, _, _, e2 := m.RecordStopAppend(":1.5", "work")
+	e3 := m.ProfileDelete(":1.5", "work")
+	for _, e := range []*dbus.Error{e1, e2, e3} {
+		if e == nil || e.Name != AccessDenied {
+			t.Errorf("denied caller: %v", e)
+		}
+	}
+	if stopped+f.gotID+f.deleted != "" {
+		t.Error("denied caller changed something")
 	}
 }

@@ -19,7 +19,7 @@ The word is "profile", not "workspace": in the plan output "workspace" is a GNOM
 ## Out of scope
 
 - Changing profiles while windows are open (user decision 2026-12-17): the open windows are the user's responsibility. Open applications are skipped (restore FR-310); preppy closes nothing.
-- Adding windows to an existing profile: a recording holds only the windows opened after `ppsave start` (record FR-204).
+- Adding windows to an existing profile on the command line; the GUI can do it (`specs/profile-edit`; changed 2026-12-21 with the user's approval).
 - Renaming, copying or merging profiles; a description or other metadata.
 - Restoring a profile at login.
 - Finding the calling terminal through SSH, tmux or a container (FR-609).

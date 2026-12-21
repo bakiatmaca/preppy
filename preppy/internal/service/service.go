@@ -6,10 +6,12 @@
 // RecordStop (specs/record); v1.2 adds RestorePlan and RestoreRun
 // (specs/restore); v1.4 adds RecordStopProfile and RestorePlanProfile
 // (specs/profiles); v1.5 adds ListProfiles (specs/gui); v1.6 adds
-// RecordCancel (specs/record FR-220).
+// RecordCancel (specs/record FR-220); v1.7 adds ProfileRemoveWindow,
+// RecordStopAppend and ProfileDelete (specs/profile-edit).
 package service
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -31,17 +33,20 @@ const (
 )
 
 // Minor is the minor version of io.github.bakiatmaca.Preppy1 (Version, u):
-// 6 in v1.6 (docs/protocol.md §4; RecordCancel, specs/record FR-220).
-const Minor uint32 = 6
+// 7 in v1.7 (docs/protocol.md §4; editing profiles, specs/profile-edit).
+const Minor uint32 = 7
 
 // ErrorPrefix starts the D-Bus error names of the results of
 // docs/protocol.md §5.2.
 const ErrorPrefix = Interface + ".Error."
 
+const invalidArgs = "org.freedesktop.DBus.Error.InvalidArgs"
+
 // Recorder is what the methods need from daemon.Recorder.
 type Recorder interface {
 	Start() extproto.Result
 	Stop(profile string) (daemon.StopResult, extproto.Result)
+	Append(profile string) (daemon.StopResult, extproto.Result)
 	Cancel() extproto.Result
 }
 
@@ -49,6 +54,8 @@ type Recorder interface {
 type Restorer interface {
 	Plan(profile string, caller uint32) (string, restore.Plan, []string, extproto.Result)
 	Run(id string) ([]restore.Result, []string, extproto.Result)
+	RemoveWindow(id string, order uint32) (remaining int, res extproto.Result, err error)
+	DeleteProfile(profile string) (extproto.Result, error)
 }
 
 // methods holds the exported D-Bus methods of Interface; godbus exports
@@ -190,15 +197,56 @@ func (m methods) RecordStopProfile(sender dbus.Sender, profile string) (path str
 	if e := m.denied(sender); e != nil {
 		return "", 0, []string{}, e
 	}
-	res, r := m.rec.Stop(profile)
+	return stopReply(m.rec.Stop(profile))
+}
+
+// RecordStopAppend is Stop that adds the windows to an existing profile
+// (specs/profile-edit FR-907, FR-908); windows is the number of added ones.
+func (m methods) RecordStopAppend(sender dbus.Sender, profile string) (path string, windows uint32, warnings []string, err *dbus.Error) {
+	if e := m.denied(sender); e != nil {
+		return "", 0, []string{}, e
+	}
+	return stopReply(m.rec.Append(profile))
+}
+
+func stopReply(res daemon.StopResult, r extproto.Result) (string, uint32, []string, *dbus.Error) {
 	if e := asError(r); e != nil {
 		return "", 0, []string{}, e
 	}
-	warnings = res.Warnings
-	if warnings == nil {
-		warnings = []string{}
+	return res.Path, uint32(res.Windows), nonNil(res.Warnings), nil
+}
+
+// ProfileRemoveWindow removes one window of the plan shown from its profile
+// (specs/profile-edit FR-902…FR-904). Like RestoreRun it is accepted only from
+// the connection that made the plan. remaining is 0 if the profile was deleted.
+func (m methods) ProfileRemoveWindow(sender dbus.Sender, planID string, order uint32) (remaining uint32, err *dbus.Error) {
+	if e := m.denied(sender); e != nil {
+		return 0, e
 	}
-	return res.Path, uint32(res.Windows), warnings, nil
+	if m.owner != nil && !m.owner.owns(planID, sender) {
+		return 0, asError(extproto.PlanStale("unknown plan"))
+	}
+	n, r, e := m.res.RemoveWindow(planID, order)
+	switch {
+	case errors.Is(e, daemon.ErrNoWindow):
+		return 0, &dbus.Error{Name: invalidArgs, Body: []any{e.Error()}}
+	case e != nil:
+		return 0, dbus.MakeFailedError(e)
+	}
+	return uint32(n), asError(r)
+}
+
+// ProfileDelete deletes a profile (specs/profile-edit FR-911); one that does
+// not exist is not an error.
+func (m methods) ProfileDelete(sender dbus.Sender, profile string) *dbus.Error {
+	if e := m.denied(sender); e != nil {
+		return e
+	}
+	r, err := m.res.DeleteProfile(profile)
+	if err != nil {
+		return dbus.MakeFailedError(err)
+	}
+	return asError(r)
 }
 
 // asError is nil for success, otherwise the result's D-Bus error: its name
@@ -243,6 +291,20 @@ var methodsIntrospection = []introspect.Method{
 	}},
 	{Name: "ListProfiles", Args: []introspect.Arg{
 		{Name: "profiles", Type: "a(stus)", Direction: "out"},
+	}},
+	{Name: "ProfileRemoveWindow", Args: []introspect.Arg{
+		{Name: "plan_id", Type: "s", Direction: "in"},
+		{Name: "order", Type: "u", Direction: "in"},
+		{Name: "remaining", Type: "u", Direction: "out"},
+	}},
+	{Name: "RecordStopAppend", Args: []introspect.Arg{
+		{Name: "profile", Type: "s", Direction: "in"},
+		{Name: "path", Type: "s", Direction: "out"},
+		{Name: "windows", Type: "u", Direction: "out"},
+		{Name: "warnings", Type: "as", Direction: "out"},
+	}},
+	{Name: "ProfileDelete", Args: []introspect.Arg{
+		{Name: "profile", Type: "s", Direction: "in"},
 	}},
 }
 

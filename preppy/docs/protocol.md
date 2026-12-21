@@ -1,6 +1,6 @@
 # preppy D-Bus protocol
 
-> Version: extension interface **1.1**, CLI interface **1.6**. Status: extension 1.0, CLI 1.0 and CLI 1.1 (recording, `specs/record`), extension 1.1 (`PlaceWindow`) and CLI 1.2 (`RestorePlan`, `RestoreRun`; `specs/restore`), CLI 1.3 (`documents` in the plan record; `specs/open-documents`), CLI 1.4 (`RecordStopProfile`, `RestorePlanProfile`; `specs/profiles`) are implemented. CLI 1.5 (`ListProfiles`; `specs/gui`, added 2026-12-18 with the user's approval) is implemented and verified on the bus (gui T-804). CLI 1.6 (`RecordCancel`; record FR-220, gui FR-816; added 2026-12-18 with the user's approval) is implemented.
+> Version: extension interface **1.1**, CLI interface **1.7**. Status: extension 1.0, CLI 1.0 and CLI 1.1 (recording, `specs/record`), extension 1.1 (`PlaceWindow`) and CLI 1.2 (`RestorePlan`, `RestoreRun`; `specs/restore`), CLI 1.3 (`documents` in the plan record; `specs/open-documents`), CLI 1.4 (`RecordStopProfile`, `RestorePlanProfile`; `specs/profiles`) are implemented. CLI 1.5 (`ListProfiles`; `specs/gui`, added 2026-12-18 with the user's approval) is implemented and verified on the bus (gui T-804). CLI 1.6 (`RecordCancel`; record FR-220, gui FR-816; added 2026-12-18 with the user's approval) is implemented. CLI 1.7 (`ProfileRemoveWindow`, `RecordStopAppend`, `ProfileDelete`; `specs/profile-edit`, added 2026-12-21 with the user's approval) is implemented and verified on the bus (profile-edit T-906).
 > CLI result names (`io.github.bakiatmaca.Preppy1.Error.…`), exit codes and the gist of the messages were finalized with `specs/record` (FR-215). The full text of the messages is kept only in the `internal/extproto` table.
 > Binding requirements: `specs/protocol/requirements.md` (FR-101…FR-113, L-1, L-2).
 > This document is the contract. The user is asked before it is changed (AGENTS.md), because it affects the extension repository.
@@ -272,6 +272,8 @@ Rules:
     profile argument mean the profile "default".
     v1.5 (Version 5): ListProfiles (specs/gui).
     v1.6 (Version 6): RecordCancel (specs/record FR-220).
+    v1.7 (Version 7): ProfileRemoveWindow, RecordStopAppend, ProfileDelete
+    (specs/profile-edit).
   -->
   <interface name="io.github.bakiatmaca.Preppy1">
     <property name="Version" type="u" access="read"/>
@@ -328,6 +330,28 @@ Rules:
       <arg name="results" type="aa{sv}" direction="out"/>
       <arg name="warnings" type="as" direction="out"/>
     </method>
+    <!-- Editing profiles (specs/profile-edit, v1.7; section 3.4).
+         Remove one window (FR-902…FR-904). plan_id: the plan shown; order:
+         of the plan record; remaining: windows left, 0: the profile was
+         deleted -->
+    <method name="ProfileRemoveWindow">
+      <arg name="plan_id" type="s" direction="in"/>
+      <arg name="order" type="u" direction="in"/>
+      <arg name="remaining" type="u" direction="out"/>
+    </method>
+    <!-- Stop and add to an existing profile (FR-907, FR-908). path: the
+         written file; windows: number of added windows; warnings: as
+         RecordStop -->
+    <method name="RecordStopAppend">
+      <arg name="profile" type="s" direction="in"/>
+      <arg name="path" type="s" direction="out"/>
+      <arg name="windows" type="u" direction="out"/>
+      <arg name="warnings" type="as" direction="out"/>
+    </method>
+    <!-- Delete a profile (FR-911). Empty reply, also if it does not exist -->
+    <method name="ProfileDelete">
+      <arg name="profile" type="s" direction="in"/>
+    </method>
   </interface>
 </node>
 ```
@@ -360,7 +384,7 @@ pprestore                     preppyd                               extension
 
 ### 3.3 Who may call `io.github.bakiatmaca.Preppy1` (security audit V-01, P-03)
 
-`RecordStart`, `RecordStop`, `RecordStopProfile`, `RestorePlan`, `RestorePlanProfile`, `RestoreRun`, `ListProfiles` and `RecordCancel` check the caller first:
+`RecordStart`, `RecordStop`, `RecordStopProfile`, `RestorePlan`, `RestorePlanProfile`, `RestoreRun`, `ListProfiles`, `RecordCancel`, `ProfileRemoveWindow`, `RecordStopAppend` and `ProfileDelete` check the caller first:
 1. `GetConnectionUnixUser(sender)` must be preppyd's own uid.
 2. `GetConnectionUnixProcessID(sender)` → `pid`; `/proc/<pid>/root/.flatpak-info` must **not** exist (a Flatpak app and the `xdg-dbus-proxy` carrying its traffic have it; the same check as `xdg-desktop-portal`). If it cannot be checked (e.g. permission denied), the caller is refused too.
 
@@ -395,9 +419,16 @@ Record rules are as in §2.3: all keys are mandatory, types are fixed, the "abse
 | `status` | `s` | `placed`, `partial` (partly; fields that did not hold are in `detail`), `not_placed` (opened, not placed: extension missing/old, `WindowNotFound`, `NotShown`), `not_opened` (no window within 20 s), `launch_failed` (could not be launched), `skipped`, `already_open` | — |
 | `detail` | `s` | Human-readable detail (error text, fields that did not hold) | `""` |
 
+### 3.4 Editing profiles: `ProfileRemoveWindow`, `RecordStopAppend`, `ProfileDelete` (CLI 1.7; `specs/profile-edit`)
+
+- `ProfileRemoveWindow` refers to the last plan, like `RestoreRun`: a `plan_id` that is unknown, expired or from another connection, or a file that changed after the plan → `PlanStale`, nothing is written. After a successful removal that plan is stale too; the caller asks for a new one. An `order` that is not in the plan → `org.freedesktop.DBus.Error.InvalidArgs`.
+- `RecordStopAppend` closes the open recording like `RecordStopProfile`, but adds its windows to the profile. `RecordingMissing` and `RecordingInvalid` (the profile does not exist or cannot be read) leave the recording open.
+- `ProfileDelete` of `default` also removes the recording at the old place (record FR-213). If the file cannot be removed: `org.freedesktop.DBus.Error.Failed` with the operating system error; the same for `ProfileRemoveWindow` of the last window.
+- While a restore or a plan runs, all three return `RestoreActive` and change nothing; the recording stays open.
+
 ## 4. Versioning rules (FR-103, FR-108, FR-110)
 
-- The **major version** is in the interface name (`…Preppy1`). The **minor version** is in the `Version` property. Extension interface v1.0 has `Version` = `0`, v1.1 has `1` (`PlaceWindow` added), v1.2 has `2` (`gtk_window_object_path` added to the window record). CLI interface v1.0 has `0`, v1.1 has `1` (`RecordStart`, `RecordStop` added), v1.2 has `2` (`RestorePlan`, `RestoreRun` added), v1.3 has `3` (`documents` added to the plan record), v1.4 has `4` (`RecordStopProfile`, `RestorePlanProfile` added), v1.5 has `5` (`ListProfiles` added), v1.6 has `6` (`RecordCancel` added).
+- The **major version** is in the interface name (`…Preppy1`). The **minor version** is in the `Version` property. Extension interface v1.0 has `Version` = `0`, v1.1 has `1` (`PlaceWindow` added), v1.2 has `2` (`gtk_window_object_path` added to the window record). CLI interface v1.0 has `0`, v1.1 has `1` (`RecordStart`, `RecordStop` added), v1.2 has `2` (`RestorePlan`, `RestoreRun` added), v1.3 has `3` (`documents` added to the plan record), v1.4 has `4` (`RecordStopProfile`, `RestorePlanProfile` added), v1.5 has `5` (`ListProfiles` added), v1.6 has `6` (`RecordCancel` added), v1.7 has `7` (`ProfileRemoveWindow`, `RecordStopAppend`, `ProfileDelete` added).
 - A **compatible change** bumps `Version` by one:
   - adding a new method or property;
   - adding a new key to the window record. An old daemon ignores keys it does not know.
@@ -415,7 +446,7 @@ Record rules are as in §2.3: all keys are mandatory, types are fixed, the "abse
   `MinExtensionMinor` stays `0` for recording. Restore needs `Version ≥ 1` for placement; if it is lower, it still opens the applications and says "not placed" in the report (restore FR-308), without producing an error result.
 
   When incompatible, the daemon produces the `ExtensionIncompatible` result and the CLI shows the "log out and log back in" message. A missing `Preppy1` is also seen when the extension is not installed or is disabled; these cases are told apart with `GetExtensionInfo` (§5.3).
-- **CLI side:** if the CLI cannot find the daemon's `io.github.bakiatmaca.Preppy1` interface (major version mismatch), it exits with exit code `7` and a version message (FR-110). If the daemon's `Version` is lower than the minor version the CLI needs (e.g. `preppy save` against a 1.0 daemon, `preppy save stop` or `preppy restore` against a 1.3 daemon: they need 1.4, also for the default profile), the exit code is also `7`; the GUI needs 1.6 and shows the same message (`specs/gui` FR-802); `ppsave cancel` needs 1.6; the message is "Daemon and CLI versions are incompatible".
+- **CLI side:** if the CLI cannot find the daemon's `io.github.bakiatmaca.Preppy1` interface (major version mismatch), it exits with exit code `7` and a version message (FR-110). If the daemon's `Version` is lower than the minor version the CLI needs (e.g. `preppy save` against a 1.0 daemon, `preppy save stop` or `preppy restore` against a 1.3 daemon: they need 1.4, also for the default profile), the exit code is also `7`; the GUI needs 1.7 and shows the same message (`specs/gui` FR-802); `ppsave cancel` needs 1.6; the message is "Daemon and CLI versions are incompatible".
 
 ## 5. Error names and result codes (FR-102, FR-109, FR-110)
 
@@ -453,13 +484,13 @@ The daemon maps each case to the result name below. The CLI gives the exit code 
 | — | (CLI → daemon) daemon not on the bus | — | `9` | "preppyd is not running" |
 | — | (CLI → daemon) other communication errors | `DaemonFailed` | `1` | "communication with preppyd failed:" + error |
 | record FR-202 | `RecordStart` while a recording is open | `RecordingActive` | `13` | "A recording is already open; run `ppsave stop` first" |
-| record FR-203, FR-214, FR-220 | `RecordStop` or `RecordCancel` with no open recording | `NoRecording` | `14` | "No open recording; run `ppsave start` first" |
+| record FR-203, FR-214, FR-220 | `RecordStop`, `RecordStopAppend` or `RecordCancel` with no open recording | `NoRecording` | `14` | "No open recording; run `ppsave start` first" |
 | record FR-214a | No new NORMAL window at Stop | `NothingRecorded` | `15` | "No new windows; the previous recording was kept" |
 | record FR-213b | The recording file could not be written | `RecordWriteFailed` | `16` | "Could not write the recording:" + error; "the previous recording was kept" |
 | restore FR-301 | No recording file of the profile | `RecordingMissing` | `17` | "No recording; run `ppsave start`, then `ppsave stop`"; for a named profile also its name |
 | restore FR-301 | Malformed JSON or unsupported `schema_version` | `RecordingInvalid` | `18` | "Could not read the recording:" + detail |
-| restore FR-304 | `RestoreRun`: `plan_id` unknown, expired, or the recording file changed (§3.2) | `PlanStale` | `19` | "Plan is out of date; run `pprestore` again" |
-| restore | Another restore is running | `RestoreActive` | `20` | "A restore is already running" |
+| restore FR-304, profile-edit FR-904 | `RestoreRun`, `ProfileRemoveWindow`: `plan_id` unknown, expired, or the recording file changed (§3.2) | `PlanStale` | `19` | "Plan is out of date; run `pprestore` again" |
+| restore, profile-edit FR-912 | Another restore is running | `RestoreActive` | `20` | "A restore is already running" |
 | profiles FR-601 | Invalid profile name (also found by the CLI itself) | `ProfileInvalid` | `21` | "Invalid profile name:" + name, rule and, if there is one, a valid suggestion |
 | restore FR-304 | (CLI) the user did not confirm | — | `0` | "Cancelled" |
 
@@ -561,6 +592,7 @@ Access over SSH works; the unknown uuid (not installed) and `INACTIVE` (disabled
 | open-documents FR-502, FR-504 (CLI 1.3: `documents` in the plan record) | §3.2, §4 | Implemented; verified on the bus (open-documents T-507) and in the nested shell (open-documents T-508) |
 | profiles FR-601…FR-609 (CLI 1.4: `RecordStopProfile`, `RestorePlanProfile`, result 21) | §3.1, §3.2, §3.3, §4, §5.2 | Implemented; verified on the bus (profiles T-608) and in a real session (profiles T-609) |
 | record FR-220, gui FR-816 (CLI 1.6: `RecordCancel`) | §3.1, §3.3, §4, §5.2 | Implemented 2026-12-18 (gui T-811) |
+| profile-edit FR-902…FR-904, FR-907, FR-908, FR-911…FR-914 (CLI 1.7: `ProfileRemoveWindow`, `RecordStopAppend`, `ProfileDelete`) | §3.1, §3.3, §3.4, §4, §5.2 | Implemented; verified on the bus (profile-edit T-906) |
 | gui FR-804 (CLI 1.5: `ListProfiles`) | §3.1, §3.3, §4 | Implemented (gui T-802); verified on the bus (gui T-804: introspection, `Version` 5, `ListProfiles` reply) |
 | restore FR-306, FR-308 (extension 1.1: `PlaceWindow`) | §2.1, §2.6, §4, §5.1 | Implemented (restore T-302); verified in the nested shell (restore T-312), maximize and fullscreen in a real session (restore T-313) |
 | record FR-218 (extension 1.2: `gtk_window_object_path`) | §2.3, §4 | Getter and match verified in Spike 07 (nested shell, Nautilus 51.2); implementation: record T-215 |

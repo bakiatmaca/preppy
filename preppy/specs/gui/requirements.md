@@ -14,8 +14,8 @@ Let the user use preppy without a terminal, from a GNOME-native application wind
 - `.desktop` file, icon, installation in the single package (K15).
 
 ## Out of scope
-- Deleting or renaming profiles (CLI only for now).
-- Editing the plan (removing single windows): the plan is confirmed or cancelled as a whole.
+- Renaming profiles. Deleting them: `specs/profile-edit` (changed 2026-12-21 with the user's approval).
+- Restoring a part of the plan: it is confirmed or cancelled as a whole. Removing a window from the profile and adding windows to it: `specs/profile-edit` (changed 2026-12-21 with the user's approval).
 - Automatic restore at login.
 - A top bar indicator or any UI inside the extension.
 - Flatpak distribution (the daemon refuses Flatpak callers, protocol §3.3).
@@ -25,7 +25,7 @@ Let the user use preppy without a terminal, from a GNOME-native application wind
 ## Requirements
 ### Application and start
 - **FR-801** The GUI MUST be a single-instance GApplication with the id `io.github.bakiatmaca.Preppy.Gui`. A second launch MUST activate the running instance and MUST NOT start a second process.
-- **FR-802** At start the GUI MUST read the `Version` of `io.github.bakiatmaca.Preppy1`. If the interface is missing or `Version` < 6 (changed 2026-12-18: `RecordCancel`, FR-816), it MUST show "Daemon and CLI versions are incompatible" and quit. If the daemon cannot be reached, it MUST show "preppyd is not running" and quit. In both cases it MUST make no other call.
+- **FR-802** At start the GUI MUST read the `Version` of `io.github.bakiatmaca.Preppy1`. If the interface is missing or `Version` < 7 (changed 2026-12-18: `RecordCancel`, FR-816; 2026-12-21: `specs/profile-edit` FR-912), it MUST show "Daemon and CLI versions are incompatible" and quit. If the daemon cannot be reached, it MUST show "preppyd is not running" and quit. In both cases it MUST make no other call.
 - **FR-803** After FR-802 the GUI MUST read the extension state with `GetExtensionInfo`:
   - If `enabled` is not true, it MUST ask for consent before enabling. On "yes" it MUST call `EnableExtension` and wait up to 5 s for `ACTIVE`.
   - On "no", on a failed enable, or for an extension the running shell has not scanned yet, it MUST show the reason and quit ("log out and log back in" for the not-scanned case).
@@ -57,7 +57,7 @@ Let the user use preppy without a terminal, from a GNOME-native application wind
 
 ## Acceptance criteria
 - **AC-801** (FR-801) Given: the GUI is running. When: it is launched again. Then: the existing window comes to the front and there is a single GUI process (`pgrep -f preppy-gui` → 1).
-- **AC-802** (FR-802) Given: a daemon with `Version` 5 (or preppyd stopped and not activatable). When: the GUI starts. Then: it shows "Daemon and CLI versions are incompatible" (or "preppyd is not running") and quits, and the daemon log shows no other call.
+- **AC-802** (FR-802) Given: a daemon with `Version` 6 (or preppyd stopped and not activatable). When: the GUI starts. Then: it shows "Daemon and CLI versions are incompatible" (or "preppyd is not running") and quits, and the daemon log shows no other call.
 - **AC-803a** (FR-803) Given: the extension is disabled. When: the GUI starts and the user answers "yes". Then: `EnableExtension` is called, the extension becomes `ACTIVE` within 5 s, and the profile list is shown.
 - **AC-803b** (FR-803) Given: the extension is disabled. When: the user answers "no". Then: the GUI shows the reason and quits, and the extension stays disabled.
 - **AC-803c** (FR-803) Given: the screen is locked (`INACTIVE`, `enabled` true). When: the GUI starts. Then: no consent question is asked.

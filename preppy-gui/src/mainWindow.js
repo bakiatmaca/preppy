@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Main window: start checks, profile list, plan (specs/gui FR-802, FR-803,
-// FR-805, FR-806).
+// FR-805, FR-806), editing profiles (specs/profile-edit).
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
@@ -8,8 +8,8 @@ import Adw from 'gi://Adw?version=1';
 
 import * as daemon from './daemonClient.js';
 import * as ext from './extensionState.js';
-import {clean, messageFor, planRow, planHeading, launches} from './text.js';
-import {row, label, alert, ask, page} from './ui.js';
+import {clean, messageFor, planRow, planHeading, launches, removeQuestion, deleteQuestion} from './text.js';
+import {row, label, alert, ask, page, deleteButton} from './ui.js';
 
 // How long the GUI waits for the extension to become ACTIVE (K18).
 const ENABLE_WAIT_MS = 5000;
@@ -20,6 +20,10 @@ function sleep(ms) {
         resolve();
         return GLib.SOURCE_REMOVE;
     }));
+}
+
+function errorText(e) {
+    return e instanceof daemon.ResultError ? messageFor(e.result, e.detail) : clean(String(e));
 }
 
 // status: AdwStatusPage parses its description as Pango markup, so the text
@@ -63,8 +67,7 @@ class MainWindow extends Adw.ApplicationWindow {
     }
 
     async _fatal(e) {
-        const msg = e instanceof daemon.ResultError ? messageFor(e.result, e.detail) : clean(String(e));
-        await alert(this, 'Preppy cannot start', msg);
+        await alert(this, 'Preppy cannot start', errorText(e));
         this._app.quit();
     }
 
@@ -123,7 +126,7 @@ class MainWindow extends Adw.ApplicationWindow {
             profiles = await daemon.listProfiles();
         } catch (e) {
             this._listHolder.set_child(status('Could not read the profiles',
-                e instanceof daemon.ResultError ? messageFor(e.result, e.detail) : clean(String(e)),
+                errorText(e),
                 {icon_name: 'dialog-error-symbolic'}));
             return;
         }
@@ -141,12 +144,15 @@ class MainWindow extends Adw.ApplicationWindow {
         const group = new Adw.PreferencesGroup({title: 'Profiles', description: 'Select a profile to see its restore plan.'});
         for (const p of profiles) {
             if (p.error) {
-                const r = row(clean(p.name), `Unreadable: ${clean(p.error)}`, {sensitive: false});
+                const r = row(clean(p.name), `Unreadable: ${clean(p.error)}`);
+                r.add_css_class('dim-label');
                 r.add_prefix(new Gtk.Image({icon_name: 'dialog-warning-symbolic'}));
+                r.add_suffix(this._deleteProfileButton(p.name));
                 group.add(r);
                 continue;
             }
             const r = row(clean(p.name), `${p.windows} window(s) · ${p.modified.toLocaleString()}`, {activatable: true});
+            r.add_suffix(this._deleteProfileButton(p.name));
             r.add_suffix(new Gtk.Image({icon_name: 'go-next-symbolic'}));
             r.connect('activated', () => this._showPlan(p.name));
             group.add(r);
@@ -156,22 +162,74 @@ class MainWindow extends Adw.ApplicationWindow {
         this._listHolder.set_child(prefs);
     }
 
+    _deleteProfileButton(name) {
+        return deleteButton(`Delete profile ${clean(name)}`, () => this._deleteProfile(name));
+    }
+
+    // _deleteProfile (specs/profile-edit FR-910).
+    async _deleteProfile(name) {
+        const {heading, body} = deleteQuestion(name);
+        if (!await ask(this, heading, body, 'Delete', {destructive: true}))
+            return;
+        try {
+            await daemon.deleteProfile(name);
+        } catch (e) {
+            await alert(this, 'Could not delete the profile', errorText(e));
+        }
+        await this.reload();
+    }
+
+    // _removeWindow removes one entry of the plan shown, then shows a fresh
+    // plan, or the list when the profile is gone (specs/profile-edit
+    // FR-901…FR-904).
+    async _removeWindow(profile, planId, entry, last) {
+        const {heading, body} = removeQuestion(profile, entry, last);
+        if (!await ask(this, heading, body, 'Remove', {destructive: true}))
+            return;
+        this._nav.sensitive = false;
+        let remaining = -1;
+        try {
+            remaining = await daemon.removeWindow(planId, entry.order);
+        } catch (e) {
+            await alert(this, 'Could not remove the window', errorText(e));
+        }
+        if (remaining === 0)
+            this._nav.pop_to_tag('profiles');
+        else
+            await this._showPlan(profile, true);
+        await this.reload();
+        this._nav.sensitive = true;
+    }
+
     // _showPlan asks for the plan and shows it; nothing is launched (FR-806).
-    async _showPlan(profile) {
+    // refresh: the plan page is open and gets the new plan; without one the
+    // list is shown again.
+    async _showPlan(profile, refresh = false) {
         let plan;
         try {
             plan = await daemon.restorePlan(profile);
         } catch (e) {
-            await alert(this, 'No plan', e instanceof daemon.ResultError ? messageFor(e.result, e.detail) : clean(String(e)));
+            await alert(this, 'No plan', errorText(e));
+            if (refresh)
+                this._nav.pop_to_tag('profiles');
             return;
         }
         const prefs = new Adw.PreferencesPage();
         const entries = new Adw.PreferencesGroup({title: `Restore plan: ${clean(profile)}`, description: planHeading(plan.plan)});
         for (const e of plan.plan) {
             const {title, lines} = planRow(e);
-            entries.add(row(title, lines.join('\n')));
+            const r = row(title, lines.join('\n'));
+            r.add_suffix(deleteButton('Remove from the profile',
+                () => this._removeWindow(profile, plan.planId, e, plan.plan.length === 1)));
+            entries.add(r);
         }
         prefs.add(entries);
+        const addGroup = new Adw.PreferencesGroup();
+        const add = new Gtk.Button({label: 'Add applications', halign: Gtk.Align.CENTER});
+        add.add_css_class('pill');
+        add.connect('clicked', () => this._app.startRecording(this, profile));
+        addGroup.add(add);
+        prefs.add(addGroup);
         if (plan.warnings.length > 0) {
             const warns = new Adw.PreferencesGroup({title: 'Pre-check warnings'});
             for (const w of plan.warnings)
@@ -184,9 +242,10 @@ class MainWindow extends Adw.ApplicationWindow {
         const restore = new Gtk.Button({label: 'Restore'});
         restore.add_css_class('suggested-action');
         restore.connect('clicked', () => this._app.runRestore(this, profile, plan.planId, launches(plan.plan)));
-        this._nav.push(new Adw.NavigationPage({
-            title: clean(profile), tag: 'plan',
-            child: page(prefs, {start: [cancel], end: [restore]}),
-        }));
+        const child = page(prefs, {start: [cancel], end: [restore]});
+        if (refresh)
+            this._nav.find_page('plan')?.set_child(child);
+        else
+            this._nav.push(new Adw.NavigationPage({title: clean(profile), tag: 'plan', child}));
     }
 });

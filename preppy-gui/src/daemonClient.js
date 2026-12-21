@@ -13,8 +13,9 @@ const PATH = '/io/github/bakiatmaca/Preppy';
 const IFACE = 'io.github.bakiatmaca.Preppy1';
 const ERROR_PREFIX = `${IFACE}.Error.`;
 
-// The GUI needs ListProfiles (v1.5) and RecordCancel (v1.6).
-export const MIN_VERSION = 6;
+// The GUI needs ListProfiles (v1.5), RecordCancel (v1.6) and the profile
+// editing methods (v1.7; specs/profile-edit FR-912).
+export const MIN_VERSION = 7;
 
 // Timeout of the short calls; RestoreRun has its own (FR-807).
 const TIMEOUT_MS = 30 * 1000;
@@ -140,6 +141,26 @@ export async function recordStop(profile) {
     const reply = await daemonCall('RecordStopProfile', new GLib.Variant('(s)', [profile]), '(suas)');
     const [path, windows, warnings] = reply.deepUnpack();
     return {path, windows, warnings};
+}
+
+// recordAppend adds the recording to an existing profile (specs/profile-edit
+// FR-907) → {path, windows (added), warnings}.
+export async function recordAppend(profile) {
+    const reply = await daemonCall('RecordStopAppend', new GLib.Variant('(s)', [profile]), '(suas)');
+    const [path, windows, warnings] = reply.deepUnpack();
+    return {path, windows, warnings};
+}
+
+// removeWindow removes one entry of the plan from its profile → the number of
+// windows left; 0: the profile was deleted (specs/profile-edit FR-902, FR-903).
+export async function removeWindow(planId, order) {
+    const reply = await daemonCall('ProfileRemoveWindow', new GLib.Variant('(su)', [planId, order]), '(u)');
+    return reply.deepUnpack()[0];
+}
+
+// deleteProfile (specs/profile-edit FR-911).
+export async function deleteProfile(profile) {
+    await daemonCall('ProfileDelete', new GLib.Variant('(s)', [profile]), null);
 }
 
 // --- GNOME Shell's extension API (not the daemon contract; K18).

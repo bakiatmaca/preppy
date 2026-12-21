@@ -17,7 +17,7 @@ Requires GNOME Shell 51 on Wayland.
 ### Fedora package
 
 ```sh
-sudo dnf install ./preppy-0.4.0-2.fc45.x86_64.rpm
+sudo dnf install ./preppy-0.5.0-1.fc45.x86_64.rpm
 ```
 
 The package contains the daemon, the client, the extension and the graphical
@@ -128,10 +128,15 @@ the same without a terminal. It uses the same profiles as the CLI.
   an existing profile or type a new name. "Discard recording" leaves without
   saving.
 - Select a profile to see its restore plan; **Restore** runs it.
+- To edit a profile, open its plan. The trash icon of a row removes that
+  window; removing the last one deletes the profile. **Add applications**
+  starts a recording: open the applications, press **Stop** in the
+  notification, then **Add**. The windows already in the profile do not
+  change.
+- The trash icon next to a profile in the list deletes it.
 
 A notification reports the result and the application quits. If the
-extension is disabled, the application asks before enabling it. To remove a
-profile, use `ppsave forget`.
+extension is disabled, the application asks before enabling it.
 
 ### Profiles
 

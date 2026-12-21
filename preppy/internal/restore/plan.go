@@ -9,7 +9,6 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -405,8 +404,8 @@ func (mp *monitorPlan) place(w record.Window) (string, record.Rect, string) {
 		fl := from.Logical
 		r.X, r.Y = fr.X-fl.X, fr.Y-fl.Y
 		if fl.Width != to.Width || fl.Height != to.Height {
-			r.X, r.Width = scale(r.X, fl.Width, to.Width), scale(r.Width, fl.Width, to.Width)
-			r.Y, r.Height = scale(r.Y, fl.Height, to.Height), scale(r.Height, fl.Height, to.Height)
+			r.X, r.Width = record.Scale(r.X, fl.Width, to.Width), record.Scale(r.Width, fl.Width, to.Width)
+			r.Y, r.Height = record.Scale(r.Y, fl.Height, to.Height), record.Scale(r.Height, fl.Height, to.Height)
 		}
 		if target.MonitorID == from.MonitorID && !mp.resized[from.MonitorID] &&
 			(fl.Width != to.Width || fl.Height != to.Height || fl.Scale != to.Scale) {
@@ -481,14 +480,6 @@ func ident(id record.MonitorID) string {
 		return "no identity"
 	}
 	return strings.Join(parts, " ")
-}
-
-// scale maps v from a length of from to a length of to, rounded.
-func scale(v, from, to int32) int32 {
-	if from <= 0 || from == to {
-		return v
-	}
-	return int32(math.Round(float64(v) * float64(to) / float64(from)))
 }
 
 // rectWire is the D-Bus (iiii) of the plan record's rect.
