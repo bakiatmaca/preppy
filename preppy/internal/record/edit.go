@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-// Editing a profile (specs/profile-edit). Like Normalize these functions are
+// Editing a profile (specs/profile-edit, specs/profile-reorder). Like Normalize these functions are
 // pure and do not change their arguments; the daemon reads and writes.
 
 // RemoveWindow returns r without the window order, the others renumbered from
@@ -24,6 +24,35 @@ func RemoveWindow(r Recording, order int) (out Recording, ok bool) {
 		out.Windows = append(out.Windows, w)
 	}
 	return out, ok
+}
+
+// Reorder returns r with its windows in the launch order given by orders, the
+// Order of every window of r exactly once (specs/profile-reorder FR-1005).
+// Restore sorts by stable_sequence: the values of r are given to the windows
+// again, ascending in the new order; equal ones keep the order of the file.
+// Nothing else changes. ok is false if a window is missing, repeated or
+// unknown (FR-1009).
+func Reorder(r Recording, orders []int) (out Recording, ok bool) {
+	if len(orders) != len(r.Windows) {
+		return Recording{}, false
+	}
+	byOrder := make(map[int]Window, len(r.Windows))
+	seqs := make([]uint32, len(r.Windows))
+	for i, w := range r.Windows {
+		byOrder[w.Order], seqs[i] = w, w.StableSequence
+	}
+	slices.Sort(seqs)
+	out = Recording{Windows: make([]Window, len(orders)), Monitors: r.Monitors}
+	for i, o := range orders {
+		w, found := byOrder[o]
+		if !found {
+			return Recording{}, false
+		}
+		delete(byOrder, o)
+		w.Order, w.StableSequence = i+1, seqs[i]
+		out.Windows[i] = w
+	}
+	return out, true
 }
 
 // Append returns r with the windows of added after its own (FR-907). Both

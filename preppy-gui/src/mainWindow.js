@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Main window: start checks, profile list, plan (specs/gui FR-802, FR-803,
-// FR-805, FR-806), editing profiles (specs/profile-edit).
+// FR-805, FR-806), editing profiles (specs/profile-edit, specs/profile-reorder).
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
@@ -10,6 +10,8 @@ import * as daemon from './daemonClient.js';
 import * as ext from './extensionState.js';
 import {clean, messageFor, planRow, planHeading, launches, removeQuestion, deleteQuestion} from './text.js';
 import {row, label, alert, ask, page, deleteButton} from './ui.js';
+import {movedOrder} from './order.js';
+import {RowMover, scrollerOf, keepScroll, laidOut} from './reorder.js';
 
 // How long the GUI waits for the extension to become ACTIVE (K18).
 const ENABLE_WAIT_MS = 5000;
@@ -201,9 +203,37 @@ class MainWindow extends Adw.ApplicationWindow {
         this._nav.sensitive = true;
     }
 
+    // _moveWindow saves a new launch order at once, then shows a fresh plan
+    // with the same scroll position (specs/profile-reorder FR-1004…FR-1008).
+    async _moveWindow(profile, planId, plan, from, to, byKeyboard) {
+        const orders = movedOrder(plan.map(e => e.order), from, to);
+        if (orders === null)
+            return;
+        const scroll = scrollerOf(this._planRows[from]).vadjustment;
+        this._nav.sensitive = false;
+        let focus = to;
+        try {
+            await daemon.reorderProfile(planId, orders);
+        } catch (e) {
+            focus = from;
+            await alert(this, 'Could not change the launch order', errorText(e));
+        }
+        const shown = await this._showPlan(profile, true);
+        const rows = this._planRows;
+        if (shown && rows.length > 0)
+            keepScroll(scrollerOf(rows[0]), scroll);
+        await this.reload();
+        this._nav.sensitive = true;
+        if (shown && rows.length > 0 && byKeyboard) {
+            await laidOut(rows[0]); // focusing a row scrolls to it
+            rows[Math.min(focus, rows.length - 1)].grab_focus();
+            this.focus_visible = true; // grab_focus() draws no focus ring
+        }
+    }
+
     // _showPlan asks for the plan and shows it; nothing is launched (FR-806).
     // refresh: the plan page is open and gets the new plan; without one the
-    // list is shown again.
+    // list is shown again. Returns whether a plan is shown.
     async _showPlan(profile, refresh = false) {
         let plan;
         try {
@@ -212,18 +242,24 @@ class MainWindow extends Adw.ApplicationWindow {
             await alert(this, 'No plan', errorText(e));
             if (refresh)
                 this._nav.pop_to_tag('profiles');
-            return;
+            return false;
         }
         const prefs = new Adw.PreferencesPage();
         const entries = new Adw.PreferencesGroup({title: `Restore plan: ${clean(profile)}`, description: planHeading(plan.plan)});
-        for (const e of plan.plan) {
+        this._planRows = plan.plan.map(e => {
             const {title, lines} = planRow(e);
             const r = row(title, lines.join('\n'));
             r.add_suffix(deleteButton('Remove from the profile',
                 () => this._removeWindow(profile, plan.planId, e, plan.plan.length === 1)));
             entries.add(r);
-        }
+            return r;
+        });
         prefs.add(entries);
+        // One window cannot be moved (specs/profile-reorder FR-1001).
+        if (this._planRows.length > 1) {
+            new RowMover(this._planRows, (from, to, byKeyboard) =>
+                this._moveWindow(profile, plan.planId, plan.plan, from, to, byKeyboard));
+        }
         const addGroup = new Adw.PreferencesGroup();
         const add = new Gtk.Button({label: 'Add applications', halign: Gtk.Align.CENTER});
         add.add_css_class('pill');
@@ -247,5 +283,6 @@ class MainWindow extends Adw.ApplicationWindow {
             this._nav.find_page('plan')?.set_child(child);
         else
             this._nav.push(new Adw.NavigationPage({title: clean(profile), tag: 'plan', child}));
+        return true;
     }
 });

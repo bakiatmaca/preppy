@@ -19,7 +19,7 @@ The user edits saved profiles in the GUI: removes a single window from a profile
 
 - New CLI commands (user decision 2026-12-21); `ppsave forget` stays as it is.
 - Renaming, copying or merging profiles.
-- Changing the data of an existing entry (position, workspace, command, documents).
+- Changing the data of an existing entry (position, workspace, command, documents). Changing the launch order: `specs/profile-reorder` (added 2026-12-25 with the user's approval).
 - Undoing a removal or a deletion.
 - Adding windows that were already open when "Add applications" was pressed (record FR-204).
 - Adding from the Stop dialog of "Save" (user decision 2026-12-21): there an existing profile is still overwritten (gui FR-811).

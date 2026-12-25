@@ -5,7 +5,7 @@
 # (preppy/, preppy-shell-extension/ and preppy-gui/ of the same repository).
 
 Name:           preppy
-Version:        0.5.0
+Version:        0.6.0
 Release:        1%{?dist}
 Summary:        Record and restore the applications of a GNOME session
 
@@ -110,6 +110,11 @@ EOF
 %{_datadir}/icons/hicolor/symbolic/apps/io.github.bakiatmaca.Preppy.Gui-symbolic.svg
 
 %changelog
+* Fri Dec 25 2026 krundev <krundev@example.com> - 0.6.0-1
+- Change the launch order of a profile in the GNOME application, by drag and
+  drop or with Alt+Up and Alt+Down (specs/profile-reorder)
+- D-Bus interface 1.8: ProfileReorder
+
 * Mon Dec 21 2026 krundev <krundev@example.com> - 0.5.0-1
 - Edit profiles in the GNOME application: remove a window from a profile,
   add newly opened applications to it, delete a profile (specs/profile-edit)

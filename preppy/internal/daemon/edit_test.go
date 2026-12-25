@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/bakiatmaca/preppy/preppy/internal/extproto"
@@ -107,6 +108,99 @@ func TestRemoveWindowRefused(t *testing.T) {
 	expectName(t, "file changed", r, "PlanStale")
 	if !bytes.Equal(before, mustRead(t, path)) {
 		t.Error("changed file written")
+	}
+}
+
+// specs/profile-reorder AC-1005: the next plan has the new order; the rest,
+// recorded_at included, stays; the plan is stale afterwards.
+func TestReorder(t *testing.T) {
+	e := newRestEnv(t)
+	e.writeProfile(t, "profiles/work.json", rw(1, "a.desktop", "Virtual-1", 1, 1, 0), rw(2, "b.desktop", "Virtual-1", 2, 2, 1),
+		rw(3, "c.desktop", "Virtual-1", 3, 3, 2))
+	path := filepath.Join(e.cfg, "preppy", "profiles", "work.json")
+	before := mustLoad(t, path)
+
+	id, _, _, _ := e.r.Plan("work", 0)
+	r, err := e.r.Reorder(id, []uint32{2, 3, 1})
+	expectName(t, "Reorder", r, "")
+	after := mustLoad(t, path)
+	if err != nil || len(after.Windows) != 3 || !after.RecordedAt.Equal(before.RecordedAt) {
+		t.Fatalf("after: %v, %+v", err, after)
+	}
+	for i, was := range []int{1, 2, 0} {
+		w := before.Windows[was]
+		w.Order, w.StableSequence = i+1, before.Windows[i].StableSequence
+		if !reflect.DeepEqual(after.Windows[i], w) {
+			t.Errorf("window %d = %+v; want %+v", i+1, after.Windows[i], w)
+		}
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", fi.Mode())
+	}
+	r, _ = e.r.Reorder(id, []uint32{1, 2, 3})
+	expectName(t, "same plan again", r, "PlanStale")
+
+	_, plan, _, _ := e.r.Plan("work", 0)
+	var apps string
+	for _, en := range plan.Entries {
+		apps += en.AppID() + " "
+	}
+	if apps != "b.desktop c.desktop a.desktop " {
+		t.Errorf("new plan: %s", apps)
+	}
+}
+
+// specs/profile-reorder AC-1007…AC-1009: nothing is written.
+func TestReorderRefused(t *testing.T) {
+	e := newRestEnv(t)
+	a, b := rw(1, "a.desktop", "Virtual-1", 0, 0, 0), rw(2, "b.desktop", "Virtual-1", 0, 0, 1)
+	e.write(t, a, b)
+	path := filepath.Join(e.cfg, "preppy", "recording.json")
+	before := mustRead(t, path)
+	id, _, _, _ := e.r.Plan("default", 0)
+	swap := []uint32{2, 1}
+
+	release, ok := e.r.Exclusive()
+	if !ok {
+		t.Fatal("not free")
+	}
+	r, _ := e.r.Reorder(id, swap)
+	expectName(t, "during a restore", r, "RestoreActive")
+	release()
+
+	for _, bad := range [][]uint32{nil, {1}, {1, 1}, {1, 3}} {
+		if _, err := e.r.Reorder(id, bad); !errors.Is(err, ErrOrder) {
+			t.Errorf("Reorder(%v): %v", bad, err)
+		}
+	}
+
+	good := e.r.deps.Write
+	e.r.deps.Write = func(string, []byte) error { return errors.New("disk full") }
+	r, _ = e.r.Reorder(id, swap)
+	expectName(t, "write error", r, "RecordWriteFailed")
+	e.r.deps.Write = good
+
+	r, _ = e.r.Reorder("nope", swap)
+	expectName(t, "unknown plan", r, "PlanStale")
+	e.clock.Sleep(PlanTTL + 1)
+	r, _ = e.r.Reorder(id, swap)
+	expectName(t, "expired", r, "PlanStale")
+
+	id, _, _, _ = e.r.Plan("default", 0)
+	before = append(before, '\n')
+	_ = os.WriteFile(path, before, 0o600)
+	r, _ = e.r.Reorder(id, swap)
+	expectName(t, "file changed", r, "PlanStale")
+	if !bytes.Equal(before, mustRead(t, path)) {
+		t.Error("file changed by a refused call")
+	}
+
+	id, _, _, _ = e.r.Plan("default", 0)
+	_ = os.Remove(path)
+	r, _ = e.r.Reorder(id, swap)
+	expectName(t, "file removed", r, "PlanStale")
+	if exists(path) {
+		t.Error("file created")
 	}
 }
 

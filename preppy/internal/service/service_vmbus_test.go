@@ -135,7 +135,8 @@ func TestService(t *testing.T) {
 			"ListProfiles(out a(stus) profiles;) " +
 			"ProfileRemoveWindow(in s plan_id;in u order;out u remaining;) " +
 			"RecordStopAppend(in s profile;out s path;out u windows;out as warnings;) " +
-			"ProfileDelete(in s profile;)"
+			"ProfileDelete(in s profile;) " +
+			"ProfileReorder(in s plan_id;in au orders;)"
 		if strings.Join(sigs, " ") != want {
 			t.Errorf("methods = %q, want %q (docs/protocol.md §3.1)", strings.Join(sigs, " "), want)
 		}
@@ -148,13 +149,13 @@ func TestService(t *testing.T) {
 		}
 	})
 
-	t.Run("Version is 7", func(t *testing.T) {
+	t.Run("Version is 8", func(t *testing.T) {
 		v, err := client.Object(BusName, Path).GetProperty(Interface + ".Version")
 		if err != nil {
 			t.Fatalf("Get Version: %v", err)
 		}
-		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 7 {
-			t.Errorf("Version = %v (%s), want uint32 7", v.Value(), v.Signature())
+		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 8 {
+			t.Errorf("Version = %v (%s), want uint32 8", v.Value(), v.Signature())
 		}
 	})
 
@@ -250,6 +251,10 @@ func TestService(t *testing.T) {
 		var e dbus.Error
 		if !errors.As(err, &e) || e.Name != ErrorPrefix+"PlanStale" {
 			t.Errorf("ProfileRemoveWindow error = %#v, want %sPlanStale", err, ErrorPrefix)
+		}
+		err = obj.Call(Interface+".ProfileReorder", 0, "nope", []uint32{2, 1}).Err
+		if !errors.As(err, &e) || e.Name != ErrorPrefix+"PlanStale" {
+			t.Errorf("ProfileReorder error = %#v, want %sPlanStale", err, ErrorPrefix)
 		}
 		if err := obj.Call(Interface+".ProfileDelete", 0, "coding-work").Err; err != nil {
 			t.Errorf("ProfileDelete of a missing profile: %v", err)

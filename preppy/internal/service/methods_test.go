@@ -91,6 +91,7 @@ type fakeRestorer struct {
 	caller  uint32
 	// order is the argument of RemoveWindow; deleted that of DeleteProfile.
 	order     uint32
+	orders    []uint32
 	deleted   string
 	remaining int
 	err       error
@@ -99,6 +100,11 @@ type fakeRestorer struct {
 func (f *fakeRestorer) RemoveWindow(id string, order uint32) (int, extproto.Result, error) {
 	f.gotID, f.order = id, order
 	return f.remaining, f.res, f.err
+}
+
+func (f *fakeRestorer) Reorder(id string, orders []uint32) (extproto.Result, error) {
+	f.gotID, f.orders = id, orders
+	return f.res, f.err
 }
 
 func (f *fakeRestorer) DeleteProfile(profile string) (extproto.Result, error) {
@@ -267,4 +273,36 @@ func TestEditMethods(t *testing.T) {
 	if stopped+f.gotID+f.deleted != "" {
 		t.Error("denied caller changed something")
 	}
+}
+
+// specs/profile-reorder FR-1007, FR-1009: only the connection of the plan may
+// reorder; a bad order is InvalidArgs; a denied caller changes nothing.
+func TestProfileReorder(t *testing.T) {
+	f := &fakeRestorer{id: "p1"}
+	m := methods{rec: fakeRecorder{}, res: f, owner: &planOwner{},
+		caller: &callerCheck{fakePeer{uid: 1000, pid: 42}, 1000, statFn(nil)}}
+	m.RestorePlanProfile(":1.5", "work")
+	expect := func(what string, err *dbus.Error, want string) {
+		t.Helper()
+		if (err == nil) != (want == "") || (err != nil && err.Name != want) {
+			t.Errorf("%s: %v, want %q", what, err, want)
+		}
+	}
+
+	expect("reorder", m.ProfileReorder(":1.5", "p1", []uint32{2, 1}), "")
+	if f.gotID != "p1" || len(f.orders) != 2 || f.orders[0] != 2 {
+		t.Errorf("arguments: %q %v", f.gotID, f.orders)
+	}
+	f.gotID = ""
+	expect("another connection", m.ProfileReorder(":1.6", "p1", []uint32{2, 1}), ErrorPrefix+"PlanStale")
+	m.caller.uid = 1
+	expect("denied caller", m.ProfileReorder(":1.5", "p1", []uint32{2, 1}), AccessDenied)
+	if f.gotID != "" {
+		t.Error("refused call reached the restorer")
+	}
+	m.caller.uid = 1000
+	f.err = daemon.ErrOrder
+	expect("bad order", m.ProfileReorder(":1.5", "p1", nil), "org.freedesktop.DBus.Error.InvalidArgs")
+	f.err, f.res = nil, extproto.RestoreActive()
+	expect("during a restore", m.ProfileReorder(":1.5", "p1", []uint32{2, 1}), ErrorPrefix+"RestoreActive")
 }

@@ -7,7 +7,8 @@
 // (specs/restore); v1.4 adds RecordStopProfile and RestorePlanProfile
 // (specs/profiles); v1.5 adds ListProfiles (specs/gui); v1.6 adds
 // RecordCancel (specs/record FR-220); v1.7 adds ProfileRemoveWindow,
-// RecordStopAppend and ProfileDelete (specs/profile-edit).
+// RecordStopAppend and ProfileDelete (specs/profile-edit); v1.8 adds
+// ProfileReorder (specs/profile-reorder).
 package service
 
 import (
@@ -33,8 +34,8 @@ const (
 )
 
 // Minor is the minor version of io.github.bakiatmaca.Preppy1 (Version, u):
-// 7 in v1.7 (docs/protocol.md §4; editing profiles, specs/profile-edit).
-const Minor uint32 = 7
+// 8 in v1.8 (docs/protocol.md §4; launch order, specs/profile-reorder).
+const Minor uint32 = 8
 
 // ErrorPrefix starts the D-Bus error names of the results of
 // docs/protocol.md §5.2.
@@ -55,6 +56,7 @@ type Restorer interface {
 	Plan(profile string, caller uint32) (string, restore.Plan, []string, extproto.Result)
 	Run(id string) ([]restore.Result, []string, extproto.Result)
 	RemoveWindow(id string, order uint32) (remaining int, res extproto.Result, err error)
+	Reorder(id string, orders []uint32) (extproto.Result, error)
 	DeleteProfile(profile string) (extproto.Result, error)
 }
 
@@ -236,6 +238,23 @@ func (m methods) ProfileRemoveWindow(sender dbus.Sender, planID string, order ui
 	return uint32(n), asError(r)
 }
 
+// ProfileReorder changes the launch order of the profile of the plan shown
+// (specs/profile-reorder FR-1005, FR-1007, FR-1009). Like RestoreRun it is
+// accepted only from the connection that made the plan.
+func (m methods) ProfileReorder(sender dbus.Sender, planID string, orders []uint32) *dbus.Error {
+	if e := m.denied(sender); e != nil {
+		return e
+	}
+	if m.owner != nil && !m.owner.owns(planID, sender) {
+		return asError(extproto.PlanStale("unknown plan"))
+	}
+	r, err := m.res.Reorder(planID, orders)
+	if err != nil {
+		return &dbus.Error{Name: invalidArgs, Body: []any{err.Error()}}
+	}
+	return asError(r)
+}
+
 // ProfileDelete deletes a profile (specs/profile-edit FR-911); one that does
 // not exist is not an error.
 func (m methods) ProfileDelete(sender dbus.Sender, profile string) *dbus.Error {
@@ -305,6 +324,10 @@ var methodsIntrospection = []introspect.Method{
 	}},
 	{Name: "ProfileDelete", Args: []introspect.Arg{
 		{Name: "profile", Type: "s", Direction: "in"},
+	}},
+	{Name: "ProfileReorder", Args: []introspect.Arg{
+		{Name: "plan_id", Type: "s", Direction: "in"},
+		{Name: "orders", Type: "au", Direction: "in"},
 	}},
 }
 

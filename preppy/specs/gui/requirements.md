@@ -25,7 +25,7 @@ Let the user use preppy without a terminal, from a GNOME-native application wind
 ## Requirements
 ### Application and start
 - **FR-801** The GUI MUST be a single-instance GApplication with the id `io.github.bakiatmaca.Preppy.Gui`. A second launch MUST activate the running instance and MUST NOT start a second process.
-- **FR-802** At start the GUI MUST read the `Version` of `io.github.bakiatmaca.Preppy1`. If the interface is missing or `Version` < 7 (changed 2026-12-18: `RecordCancel`, FR-816; 2026-12-21: `specs/profile-edit` FR-912), it MUST show "Daemon and CLI versions are incompatible" and quit. If the daemon cannot be reached, it MUST show "preppyd is not running" and quit. In both cases it MUST make no other call.
+- **FR-802** At start the GUI MUST read the `Version` of `io.github.bakiatmaca.Preppy1`. If the interface is missing or `Version` < 8 (changed 2026-12-18: `RecordCancel`, FR-816; 2026-12-21: `specs/profile-edit` FR-912; 2026-12-25: `specs/profile-reorder` FR-1010), it MUST show "Daemon and CLI versions are incompatible" and quit. If the daemon cannot be reached, it MUST show "preppyd is not running" and quit. In both cases it MUST make no other call.
 - **FR-803** After FR-802 the GUI MUST read the extension state with `GetExtensionInfo`:
   - If `enabled` is not true, it MUST ask for consent before enabling. On "yes" it MUST call `EnableExtension` and wait up to 5 s for `ACTIVE`.
   - On "no", on a failed enable, or for an extension the running shell has not scanned yet, it MUST show the reason and quit ("log out and log back in" for the not-scanned case).
@@ -57,7 +57,7 @@ Let the user use preppy without a terminal, from a GNOME-native application wind
 
 ## Acceptance criteria
 - **AC-801** (FR-801) Given: the GUI is running. When: it is launched again. Then: the existing window comes to the front and there is a single GUI process (`pgrep -f preppy-gui` → 1).
-- **AC-802** (FR-802) Given: a daemon with `Version` 6 (or preppyd stopped and not activatable). When: the GUI starts. Then: it shows "Daemon and CLI versions are incompatible" (or "preppyd is not running") and quits, and the daemon log shows no other call.
+- **AC-802** (FR-802) Given: a daemon with `Version` 7 (or preppyd stopped and not activatable). When: the GUI starts. Then: it shows "Daemon and CLI versions are incompatible" (or "preppyd is not running") and quits, and the daemon log shows no other call.
 - **AC-803a** (FR-803) Given: the extension is disabled. When: the GUI starts and the user answers "yes". Then: `EnableExtension` is called, the extension becomes `ACTIVE` within 5 s, and the profile list is shown.
 - **AC-803b** (FR-803) Given: the extension is disabled. When: the user answers "no". Then: the GUI shows the reason and quits, and the extension stays disabled.
 - **AC-803c** (FR-803) Given: the screen is locked (`INACTIVE`, `enabled` true). When: the GUI starts. Then: no consent question is asked.

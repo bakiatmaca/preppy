@@ -18,7 +18,8 @@ APP_ID    := io.github.bakiatmaca.Preppy.Gui
 PKGDATADIR := $(DATADIR)/preppy-gui
 # Runtime modules; keep in step with src/.
 SRC_FILES := src/main.js src/mainWindow.js src/stopWindow.js src/addWindow.js src/ui.js \
-             src/daemonClient.js src/extensionState.js src/text.js src/messages.js
+             src/daemonClient.js src/extensionState.js src/text.js src/messages.js \
+             src/order.js src/reorder.js
 
 .PHONY: all install uninstall check-desktop dist
 

@@ -13,9 +13,10 @@ const PATH = '/io/github/bakiatmaca/Preppy';
 const IFACE = 'io.github.bakiatmaca.Preppy1';
 const ERROR_PREFIX = `${IFACE}.Error.`;
 
-// The GUI needs ListProfiles (v1.5), RecordCancel (v1.6) and the profile
-// editing methods (v1.7; specs/profile-edit FR-912).
-export const MIN_VERSION = 7;
+// The GUI needs ListProfiles (v1.5), RecordCancel (v1.6), the profile editing
+// methods (v1.7; specs/profile-edit FR-912) and ProfileReorder (v1.8;
+// specs/profile-reorder FR-1010).
+export const MIN_VERSION = 8;
 
 // Timeout of the short calls; RestoreRun has its own (FR-807).
 const TIMEOUT_MS = 30 * 1000;
@@ -156,6 +157,13 @@ export async function recordAppend(profile) {
 export async function removeWindow(planId, order) {
     const reply = await daemonCall('ProfileRemoveWindow', new GLib.Variant('(su)', [planId, order]), '(u)');
     return reply.deepUnpack()[0];
+}
+
+// reorderProfile sets the launch order of the profile of the plan: orders is
+// the order of every plan entry, in the new order (specs/profile-reorder
+// FR-1005, FR-1009).
+export async function reorderProfile(planId, orders) {
+    await daemonCall('ProfileReorder', new GLib.Variant('(sau)', [planId, orders]), null);
 }
 
 // deleteProfile (specs/profile-edit FR-911).

@@ -35,6 +35,38 @@ func TestRemoveWindow(t *testing.T) {
 	}
 }
 
+// specs/profile-reorder AC-1005, AC-1005b, AC-1009: the stored sequence values
+// go to the windows in the new order; nothing else changes.
+func TestReorder(t *testing.T) {
+	r := Recording{Windows: []Window{
+		editWindow(1, "a", 10, 2, true), editWindow(2, "b", 20, 0, false), editWindow(3, "c", 30, 1, false),
+	}, Monitors: []Monitor{monA}}
+	got, ok := Reorder(r, []int{2, 3, 1})
+	want := Recording{Windows: []Window{
+		editWindow(1, "b", 10, 0, false), editWindow(2, "c", 20, 1, false), editWindow(3, "a", 30, 2, true),
+	}, Monitors: r.Monitors}
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("Reorder = %+v, %v; want %+v", got, ok, want)
+	}
+	if r.Windows[0].StableSequence != 10 || *r.Windows[0].AppID != "a" {
+		t.Error("argument changed")
+	}
+
+	// Values that are not ascending in the file, or equal.
+	odd := Recording{Windows: []Window{editWindow(1, "a", 7, 0, false), editWindow(2, "b", 7, 1, false), editWindow(3, "c", 3, 2, false)}}
+	got, ok = Reorder(odd, []int{3, 2, 1})
+	if !ok || got.Windows[0].StableSequence != 3 || got.Windows[1].StableSequence != 7 || got.Windows[2].StableSequence != 7 ||
+		*got.Windows[1].AppID != "b" || *got.Windows[2].AppID != "a" {
+		t.Errorf("equal values: %+v, %v", got, ok)
+	}
+
+	for _, bad := range [][]int{nil, {1, 2}, {1, 2, 2}, {1, 2, 4}, {0, 1, 2}, {1, 2, 3, 3}} {
+		if got, ok := Reorder(r, bad); ok {
+			t.Errorf("Reorder(%v) = %+v; want refused", bad, got)
+		}
+	}
+}
+
 // AC-907, AC-907b, AC-914: added windows come last, whatever their sequence;
 // the stored ones, also of the same application, do not change.
 func TestAppend(t *testing.T) {

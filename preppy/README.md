@@ -17,7 +17,7 @@ Requires GNOME Shell 51 on Wayland.
 ### Fedora package
 
 ```sh
-sudo dnf install ./preppy-0.5.0-1.fc45.x86_64.rpm
+sudo dnf install ./preppy-0.6.0-1.fc45.x86_64.rpm
 ```
 
 The package contains the daemon, the client, the extension and the graphical
@@ -133,6 +133,10 @@ the same without a terminal. It uses the same profiles as the CLI.
   starts a recording: open the applications, press **Stop** in the
   notification, then **Add**. The windows already in the profile do not
   change.
+- To change the launch order, drag a row of the plan by its handle, or select
+  it and press **Alt+Up** or **Alt+Down**. The new order is saved at once. It
+  changes only when each application starts, not which window has the focus or
+  is on top.
 - The trash icon next to a profile in the list deletes it.
 
 A notification reports the result and the application quits. If the

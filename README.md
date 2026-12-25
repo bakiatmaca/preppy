@@ -72,6 +72,8 @@ profiles.
 - **Edit:** in the restore plan of a profile, remove single windows with the
   trash icon, or press "Add applications" to add newly opened ones. The trash
   icon in the profile list deletes a profile. Every removal asks first.
+- **Reorder:** drag the rows of the restore plan, or press Alt+Up and Alt+Down,
+  to change the order in which the applications start.
 
 | Profiles | Restore plan | Save layout |
 |:---:|:---:|:---:|
@@ -90,7 +92,8 @@ Design: [preppy/docs/design.md](preppy/docs/design.md) ·
 Daemon/extension contract: [preppy/docs/protocol.md](preppy/docs/protocol.md) ·
 CLI usage: [preppy/README.md](preppy/README.md) ·
 GUI requirements: [preppy/specs/gui/requirements.md](preppy/specs/gui/requirements.md),
-[preppy/specs/profile-edit/requirements.md](preppy/specs/profile-edit/requirements.md) ·
+[preppy/specs/profile-edit/requirements.md](preppy/specs/profile-edit/requirements.md),
+[preppy/specs/profile-reorder/requirements.md](preppy/specs/profile-reorder/requirements.md) ·
 Installation and packaging: [preppy/INSTALL.md](preppy/INSTALL.md)
 
 License: GPL-2.0-or-later (see [COPYING](COPYING)).

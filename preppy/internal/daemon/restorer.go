@@ -91,6 +91,9 @@ type RestorerDeps struct {
 // ErrNoWindow is RemoveWindow for an order that is not in the plan.
 var ErrNoWindow = errors.New("no such window in the plan")
 
+// ErrOrder is Reorder for an order that is not one of the plan's windows.
+var ErrOrder = errors.New("the order must contain every window of the plan exactly once")
+
 // Restorer runs restores (specs/restore FR-304…FR-311): RestorePlan and
 // RestoreRun of docs/protocol.md §3.2. It keeps only the last plan, in
 // memory. One Plan or Run at a time; another one meanwhile is RestoreActive.
@@ -348,6 +351,41 @@ func (r *Restorer) RemoveWindow(id string, order uint32) (remaining int, res ext
 	}
 	r.forgetPlan()
 	return len(out.Windows), extproto.Result{}, nil
+}
+
+// Reorder changes the launch order of the profile of the plan id
+// (ProfileReorder; specs/profile-reorder FR-1005, FR-1007, FR-1009). orders is
+// the order of every window of the plan, in the new launch order. The plan is
+// stale afterwards. err is ErrOrder.
+func (r *Restorer) Reorder(id string, orders []uint32) (extproto.Result, error) {
+	if !r.enter() {
+		return extproto.RestoreActive(), nil
+	}
+	defer r.leave()
+	r.deps.Files.Lock()
+	defer r.deps.Files.Unlock()
+
+	sp, data, res := r.stored(id)
+	if res.Name() != "" {
+		return res, nil
+	}
+	rec, err := recording.Load(data)
+	if err != nil { // the same bytes were loaded for the plan
+		return extproto.RecordingInvalid(err.Error()), nil
+	}
+	want := make([]int, len(orders))
+	for i, o := range orders {
+		want[i] = int(o)
+	}
+	out, ok := recording.Reorder(rec.Recording, want)
+	if !ok {
+		return extproto.Result{}, ErrOrder
+	}
+	if err := r.deps.Write(sp.path, recording.Encode(out, rec.RecordedAt)); err != nil {
+		return extproto.RecordWriteFailed(err.Error()), nil
+	}
+	r.forgetPlan()
+	return extproto.Result{}, nil
 }
 
 // DeleteProfile deletes a profile (ProfileDelete; specs/profile-edit FR-911).
