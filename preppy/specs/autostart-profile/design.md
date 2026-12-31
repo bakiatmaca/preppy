@@ -92,7 +92,7 @@ Order: `Set` writes the file first, `Clear` removes the entry first. A failure h
 </method>
 ```
 
-- Both check the caller (§3.3) and hold the profile-file lock (`Files`), like `ProfileDelete`.
+- Both check the caller (§3.3) and hold the profile-file lock (`Files`), like `ProfileDelete`. While a restore or a plan runs, `AutostartSet` returns `RestoreActive` like the other writing methods (protocol §3.5); `AutostartGet` does not wait.
 - `AutostartSet`: an invalid name → `ProfileInvalid` (21); no file for the profile → `RecordingMissing` (17); a write error → `org.freedesktop.DBus.Error.Failed`. Nothing is written in an error case.
 - `AutostartGet` clears the setting when its profile file does not exist and returns the name in `cleared` (FR-1105). The check is in the daemon so that the GUI main window and the session-start flow see the same result and the clear happens under the lock.
 - `Version` = 9. The GUI needs 1.9 (`MIN_VERSION` 9). The CLI needs 1.9 for nothing: `preppy profiles` reads the file (FR-1110), `ppsave forget` clears it without the daemon (D-6).

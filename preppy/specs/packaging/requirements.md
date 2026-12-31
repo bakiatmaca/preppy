@@ -20,7 +20,7 @@ The user installs preppy into the system paths with a single Fedora package (or 
 - Publishing: a COPR repository, an official Fedora package, uploading to extensions.gnome.org. The `.spec` is written to be suitable for this, but publishing is not in this spec.
 - Packages for distributions other than Fedora (deb, Arch, Flatpak). They can use `make install`, but it is not tested.
 - Enabling the extension automatically at installation; turning it on by default system-wide (a gsettings override or a `%post` script). Enabling it from the CLI without the user's yes; writing gsettings directly for an extension GNOME Shell has not loaded yet (FR-409).
-- Automatic restore at login (also out of scope in the restore spec).
+- Automatic restore at login: an offer at session start is `specs/autostart-profile` (changed 2026-12-31 with the user's approval).
 - The daemon shutting itself down when idle (idle exit). Once activated, the daemon runs for the whole session.
 - Restarting the running daemon on update. The old daemon runs until the session ends or it is stopped by hand; the extension is anyway only updated in a new session.
 - Man pages and shell completion.

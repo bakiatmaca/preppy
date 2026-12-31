@@ -15,10 +15,11 @@
 
 ## Tasks
 
-#### T-1101 · Specs and protocol: CLI 1.9
+#### T-1101 · Specs and protocol: CLI 1.9 — ✅ done (2026-12-31)
 - **Files:** `docs/protocol.md` §3.1, §3.3, §4, §5.2, §6 (design D-4, D-7); `specs/restore` (Out of scope line, FR-301/FR-304 `RecordingActive` case), `specs/profiles`, `specs/gui` (FR-802 needs 1.9), `specs/packaging` (Out of scope lines → this spec).
 - **Covers:** FR-1102 (contract), FR-1111, FR-1113 (contract).
 - **Verification:** `git diff --stat` contains only these documents; each of the four specs points to `specs/autostart-profile` (AC-1111).
+- **Result (2026-12-31):** `git diff --stat`: `docs/protocol.md` (header, §3.1, new §3.5, §3.3, §4, §5.2, §6) and the four specs only; specs/restore FR-304 also has the `RecordingActive` case (FR-1113), specs/gui FR-802/AC-802 need 1.9. AC-1111 passed.
 
 #### T-1102 · Atomic write that keeps the directory mode (P)
 - **Files:** `internal/record/store.go` (+ `store_test.go`).
