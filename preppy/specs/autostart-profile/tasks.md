@@ -3,7 +3,7 @@
 > Sources: `specs/autostart-profile/requirements.md` (binding), `specs/autostart-profile/design.md`, `docs/protocol.md` §3, §4, §5.2,
 > `specs/gui/requirements.md`, `specs/profiles/requirements.md`, `specs/restore/requirements.md`, `AGENTS.md`.
 > Repositories: **P** = `preppy` (Go), **G** = `../preppy-gui` (GJS). The extension is not affected.
-> Status: not started (2026-12-31).
+> Status: done (2026-12-31).
 
 ## Rules
 
@@ -34,14 +34,14 @@
 - **Covers:** FR-1101, FR-1103, FR-1104 (function), FR-1112 (function); AC-1101, AC-1103, AC-1112 (unit).
 - **Depends on:** T-1102
 - **Verification:** CHECK `&& go test ./internal/autostart/`
-- **Result (2026-12-31):** CHECK passed; `go test ./internal/autostart/` ok, 10 tests (paths, missing/unreadable setting incl. size limit and a directory, set/clear with a 0755 autostart directory and another file, invalid names, entry write failure leaves the setting, `ClearFor`, `Exists` incl. the old default place, `CheckProfile`, `CheckGUI`). Added to design D-3: `Paths`, `Exists`, `CheckProfile`.
+- **Result (2026-12-31):** CHECK passed; `go test ./internal/autostart/` ok, 10 tests (paths, missing/unreadable setting incl. size limit and a directory, set/clear with a 0755 autostart directory and another file, invalid names, entry write failure leaves the setting, `ClearFor`, `Exists` incl. the old default place, `CheckProfile`, `CheckGUI`). Passed: AC-1101, AC-1103, AC-1112 (unit). Added to design D-3: `Paths`, `Exists`, `CheckProfile`.
 
 #### T-1104 · Daemon: setting, profile delete, no restore while recording, start check (P) — ✅ done (2026-12-31)
 - **Files:** `internal/daemon/restorer.go` (`AutostartGet`, `AutostartSet`, `DeleteProfile` + `ClearFor`, `RecordingOpen` in `RestorerDeps`) (+ `restorer_test.go`, `edit_test.go`); `cmd/preppyd/main.go` (`CheckGUI` at start, `RecordingOpen` wiring) (+ `main_test.go`).
 - **Covers:** FR-1102 (`RecordingMissing`, `ProfileInvalid`), FR-1104 (GUI path), FR-1105 (`cleared`), FR-1112, FR-1113; AC-1102, AC-1104, AC-1105 (setting part), AC-1112, AC-1113 (unit).
 - **Depends on:** T-1103
 - **Verification:** CHECK `&& go test -race ./internal/daemon/ ./cmd/preppyd/`
-- **Result (2026-12-31):** CHECK passed; `go test -race ./internal/daemon/ ./cmd/preppyd/` ok. New `internal/daemon/autostart_test.go` (set/get, default at the old place, `RestoreActive` during a restore, missing profile cleared once, unreadable setting kept, `DeleteProfile` clears only its own profile, no plan while recording) and `TestCheckAutostartGUI` in `cmd/preppyd/main_test.go`. The `CheckGUI` check runs after `service.Start` under the `Files` lock; the restorer reads `Recorder.Open` through a closure set before the interface is published.
+- **Result (2026-12-31):** CHECK passed; `go test -race ./internal/daemon/ ./cmd/preppyd/` ok. New `internal/daemon/autostart_test.go` (set/get, default at the old place, `RestoreActive` during a restore, missing profile cleared once, unreadable setting kept, `DeleteProfile` clears only its own profile, no plan while recording) and `TestCheckAutostartGUI` in `cmd/preppyd/main_test.go`. The `CheckGUI` check runs after `service.Start` under the `Files` lock; the restorer reads `Recorder.Open` through a closure set before the interface is published. Passed: AC-1102, AC-1104, AC-1105 (setting part), AC-1112, AC-1113 (unit).
 
 #### T-1105 · Bus methods (P) — ✅ done (2026-12-31)
 - **Files:** `internal/service/service.go` (`Minor` = 9, `AutostartGet`, `AutostartSet`, introspection, caller check) (+ `methods_test.go`, `service_vmbus_test.go`); `internal/cliclient/restore.go` (`RecordingActive` from `RestorePlan`: message and exit code 13) (+ tests).
@@ -66,7 +66,7 @@
 - **Verification:** `../preppy-gui/tools/unit-test.sh` → `RESULT: PASS`. The script creates and deletes `~/preppy-gui-unit` on the VM.
 - **Result (2026-12-31):** `RESULT: PASS` (gjs 1.90.2): `autostart.test.js` 36 passed, `extensionState.test.js` 10, `order.test.js` 12, `text.test.js` 56, 0 failed.
 
-#### T-1108 · GUI: autostart mode, notification, setting UI (G) — partly verified (2026-12-31): the setting UI (AC-1109, second half of AC-1107b) is not verified yet
+#### T-1108 · GUI: autostart mode, notification, setting UI (G) — ✅ done (2026-12-31; AC-1109 and the second half of AC-1107b verified by hand in T-1110)
 - **Files:** G `src/main.js` (`--autostart`, remote instance exits, hold, offer, 180 s timer, `autostart-load` / `autostart-cancel`, invariant comment D-10), `src/mainWindow.js` (group "At login", `_showPlan` with a given plan, delete confirmation text, `_waitActive` from `extensionState.js`), `SECURITY_AUDIT_GUI.md` (G-06 note; wording approved by the user first).
 - **Covers:** FR-1105…FR-1109, FR-1113 (notification).
 - **Depends on:** T-1107
@@ -80,15 +80,30 @@
 
 - **Result (2026-12-31):** version 0.7.0 (`packaging/preppy.spec` with a changelog entry, `INSTALL.md`, `README.md`); `README.md` (GUI "At login", profiles: no restore while recording and the `(autostart)` mark, stored data: the setting and the autostart entry); `../README.md` (GUI "At login"); `docs/protocol.md` only the status line and §6. The controls named exist in the GUI sources ("Offer to restore a profile", Load, Cancel, "At login", the delete text). The GUI package needs no own version: `make -C ../preppy-gui VERSION=… dist`; `%{_datadir}/preppy-gui/` in the spec takes `src/autostart.js`. On the VM the user manager's `PATH` contains `/usr/bin` (design D-5).
 
-#### T-1110 · End to end in a real session (VM, asked first)
+#### T-1110 · End to end in a real session (VM, asked first) — ✅ done (2026-12-31)
 - Needs the user: RPM build and installation (sudo), log out and back in (several times).
 - `internal/autostart/`, `src/autostart.js` are new: they must be staged or committed before `make dist`, which packs tracked files only.
 - **Steps:** turn autostart on for a profile with three windows in the GUI; log out and back in: the notification, Load, the windows; again with Cancel, and with no click for 3 minutes; again with a missing monitor or a skipped window (plan page); remove the profile with `ppsave forget` (entry gone, no notification at the next login); remove the profile file by hand (the "turned off" notification); disable the extension (the notification after ≤ 30 s, no Load); start a recording in the GUI before Load (`RecordingActive`).
 - **By hand (user decision 2026-12-31):** AC-1109 and the second half of AC-1107b, which the T-1108 driver did not cover: in the main window turn the switch on, choose a profile, change it, turn it off; open the main window while the offer is shown and change the setting (the offer must disappear at once); delete the autostart profile (the confirmation says that autostart will be turned off); look at the plan page that Load opens for a plan with a warning.
 - **Covers:** AC-1103…AC-1109, AC-1113 in a session; the risks of design § Risks.
 - **Depends on:** T-1109
+- **Result (2026-12-31, VM Fedora 45, GNOME 51, real session):** RPM `preppy-0.7.0-1.fc45` built in the `preppy-build` toolbox (`rpmbuild -ba` exit 0, `%check` ok incl. `internal/autostart`, rpmlint 0 errors / 7 warnings: no man pages, Source URLs), installed by the user; extension ACTIVE, `Version` 9. Steps done by the user, checked with read-only commands (files, `AutostartGet`, `preppy profiles`, user journal):
+  1. Switch on, profile `test3` (3 windows): `autostart.json` `{"version":1,"profile":"test3"}` 0600 in a 0700 directory, entry with `Exec=preppy-gui --autostart` and `TryExec=preppy-gui` 0600, `(autostart)` mark in `preppy profiles`.
+  2. Login, real click on Load: the windows open, no GUI window (clean plan).
+  3. Cancel: nothing starts, the setting stays.
+  4. No click: the offer process ends after 3 minutes, nothing starts.
+  5. Profile `warn` (terminal in `/tmp`, Text Editor) chosen in the main window (profile change): Load opens the plan page with the warning; its Restore starts the windows.
+  6. Offer shown, main window opened, profile changed to `test3`: the offer disappears at once (AC-1107b second half).
+  7. `ppsave start` before Load: nothing starts (AC-1113 in a session).
+  8. Extension disabled: the notification without Load, the offer process ends after 29.7 s.
+  9. Autostart profile deleted in the GUI: the confirmation says that autostart will be turned off; setting and entry removed.
+  10. `ppsave forget test3` while it is the autostart profile: "Autostart turned off.", no notification at the next login.
+  11. Profile file `manual.json` removed by hand: the "turned off" notification at login; setting and entry removed.
+  12. Profile `last` chosen, then the switch turned off in the main window: setting and entry removed, the profile kept, `AutostartGet` `("", "", [])`.
+  - Passed in a session: AC-1101 (modes), AC-1103, AC-1104, AC-1105, AC-1106, AC-1107, AC-1107b, AC-1108, AC-1109, AC-1110, AC-1113.
 
-#### T-1111 · Close the spec
+#### T-1111 · Close the spec — ✅ done (2026-12-31)
 - **Files:** this file (statuses, results), `docs/protocol.md` status line.
 - **Depends on:** T-1110
 - **Verification:** every AC of the requirements is named in a passed task result.
+- **Result (2026-12-31):** all 15 ACs are named in a passed result: AC-1101 (T-1103, T-1110), AC-1102 (T-1104, T-1108), AC-1103 (T-1103, T-1108, T-1110), AC-1104, AC-1105 (T-1104, T-1108, T-1110), AC-1106, AC-1107, AC-1107b, AC-1108, AC-1109, AC-1110 (T-1108 or T-1110), AC-1108b (T-1108), AC-1111 (T-1101), AC-1112 (T-1103, T-1104), AC-1113 (T-1104, T-1108, T-1110). Statuses set; design status "implemented"; `docs/protocol.md` status line names T-1110 (status only, contract unchanged).

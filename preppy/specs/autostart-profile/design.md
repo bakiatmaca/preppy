@@ -3,7 +3,7 @@
 > Sources: `specs/autostart-profile/requirements.md` (binding), `docs/protocol.md` §3, §4, §5.2, `specs/gui/requirements.md`,
 > `specs/profiles/requirements.md` (FR-601, FR-606, FR-607), `specs/profile-edit` (`ProfileDelete`), `../preppy-gui/SECURITY_AUDIT_GUI.md` (G-06).
 > Repositories: **P** = `preppy` (Go), **G** = `../preppy-gui` (GJS). The extension is not affected.
-> Status: draft (2026-12-31).
+> Status: implemented (2026-12-31).
 
 ## Overview
 
