@@ -67,10 +67,13 @@ Pure file functions with `getenv` and `lookPath` passed in, used by the daemon a
 
 | Function | Use |
 |---|---|
-| `Load(getenv) (profile string, warn string)` | `""` = off; `warn` for an unreadable file |
+| `Paths(getenv) (setting, entry string, err error)` | the two file paths |
+| `Load(getenv) (profile, warn string, err error)` | `""` = off; `warn` for an unreadable file; `err` only when no path can be found |
 | `Set(getenv, profile) error` | writes the file, then the entry |
 | `Clear(getenv) error` | removes the entry, then the file |
 | `ClearFor(getenv, profile) (cleared bool, err error)` | `Clear` only if the setting names `profile` (FR-1104) |
+| `Exists(getenv, profile) (bool, error)` | the profile has a file (for `default` also the old place); a file that cannot be checked counts as existing |
+| `CheckProfile(getenv) (cleared string, err error)` | FR-1105: on and `Exists` false → `Clear`, returns the name (`AutostartGet` `cleared`) |
 | `CheckGUI(getenv, lookPath) (cleared bool, err error)` | FR-1112: on and `lookPath("preppy-gui")` fails → `Clear` |
 
 Order: `Set` writes the file first, `Clear` removes the entry first. A failure halfway leaves either a setting without an entry (no offer at login; repaired by the next set) or nothing; never an entry without a setting that names a profile.

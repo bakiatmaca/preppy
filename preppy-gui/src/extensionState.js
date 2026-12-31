@@ -44,3 +44,19 @@ export function decide(info, systemCopy) {
         return GO_ON;
     return ASK;
 }
+
+// waitActive polls getInfo (daemonClient.extensionInfo) every pollMs until
+// the extension is ACTIVE or waitMs have passed (K18; specs/autostart-profile
+// FR-1106). sleep(ms) is a promise. Resolves to {active, info}: info is the
+// last reply (null: GNOME Shell could not be asked).
+export async function waitActive(getInfo, sleep, waitMs, pollMs) {
+    let info = null;
+    for (let waited = 0; ; waited += pollMs) {
+        info = await getInfo();
+        if (info !== null && stateOf(info) === STATE_ACTIVE)
+            return {active: true, info};
+        if (waited >= waitMs)
+            return {active: false, info};
+        await sleep(pollMs);
+    }
+}

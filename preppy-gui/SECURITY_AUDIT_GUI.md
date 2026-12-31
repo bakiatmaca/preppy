@@ -129,6 +129,8 @@ Same-user unsandboxed processes can trigger `stop`, which is not a boundary. Fla
 
 **Fix suggestion.** None needed. Keep it as an invariant: never add an action that does work (for example `app.restore::<profile>`) or that carries a plan id. Put a comment next to `add_action`.
 
+**Update 2026-12-31 (specs/autostart-profile):** a second action, `autostart-load`, can start a restore, but only with the 128-bit one-time token of the pending offer, once, while the offer is shown (at most 3 minutes); `autostart-cancel` only ends the offer. To be checked again at the next audit.
+
 ## G-07: `method` not shown in the plan (Info, CONFIRMED)
 
 **Description.** FR-806 asks for the start method in the plan: D-Bus activation, exec, terminal or Nautilus. Neither the GUI nor the CLI (`cmd/preppy/restore.go:152-177`) shows it; `command` only partly implies it. This is a small loss of transparency, not a vulnerability.

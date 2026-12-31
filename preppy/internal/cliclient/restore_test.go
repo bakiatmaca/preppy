@@ -127,12 +127,14 @@ func TestRestorePlanStrictRecords(t *testing.T) {
 	}
 }
 
-// Daemon results come back with their own exit codes (17–20, 5).
+// Daemon results come back with their own exit codes (17–20, 5, 6, 13).
 func TestRestoreDaemonResults(t *testing.T) {
 	cases := []struct {
 		result string
 		code   int
-	}{{"RecordingMissing", 17}, {"RecordingInvalid", 18}, {"PlanStale", 19}, {"RestoreActive", 20}, {"ShellRestarted", 5}, {"ShellNotRunning", 6}}
+	}{{"RecordingMissing", 17}, {"RecordingInvalid", 18}, {"PlanStale", 19}, {"RestoreActive", 20}, {"ShellRestarted", 5}, {"ShellNotRunning", 6},
+		// A recording is open (specs/autostart-profile FR-1113, AC-1113).
+		{"RecordingActive", 13}}
 	for _, c := range cases {
 		_, _, _, r := RestorePlan(context.Background(), &recordingCaller{err: daemonErr(c.result, "d")}, "default")
 		if r.Name() != c.result || r.ExitCode() != c.code {

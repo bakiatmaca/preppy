@@ -136,7 +136,9 @@ func TestService(t *testing.T) {
 			"ProfileRemoveWindow(in s plan_id;in u order;out u remaining;) " +
 			"RecordStopAppend(in s profile;out s path;out u windows;out as warnings;) " +
 			"ProfileDelete(in s profile;) " +
-			"ProfileReorder(in s plan_id;in au orders;)"
+			"ProfileReorder(in s plan_id;in au orders;) " +
+			"AutostartGet(out s profile;out s cleared;out as warnings;) " +
+			"AutostartSet(in s profile;)"
 		if strings.Join(sigs, " ") != want {
 			t.Errorf("methods = %q, want %q (docs/protocol.md §3.1)", strings.Join(sigs, " "), want)
 		}
@@ -149,13 +151,13 @@ func TestService(t *testing.T) {
 		}
 	})
 
-	t.Run("Version is 8", func(t *testing.T) {
+	t.Run("Version is 9", func(t *testing.T) {
 		v, err := client.Object(BusName, Path).GetProperty(Interface + ".Version")
 		if err != nil {
 			t.Fatalf("Get Version: %v", err)
 		}
-		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 8 {
-			t.Errorf("Version = %v (%s), want uint32 8", v.Value(), v.Signature())
+		if n, ok := v.Value().(uint32); !ok || n != Minor || Minor != 9 {
+			t.Errorf("Version = %v (%s), want uint32 9", v.Value(), v.Signature())
 		}
 	})
 
@@ -176,6 +178,28 @@ func TestService(t *testing.T) {
 			t.Errorf("ListProfiles = %+v; want no profiles on the test bus", ps)
 		}
 		t.Logf("ListProfiles: %+v", ps)
+	})
+
+	// specs/autostart-profile AC-1102 on the bus: (ssas), off on the test
+	// config directory; a profile without a file is RecordingMissing.
+	t.Run("Autostart", func(t *testing.T) {
+		obj := client.Object(BusName, Path)
+		var profile, cleared string
+		var warnings []string
+		if err := obj.Call(Interface+".AutostartGet", 0).Store(&profile, &cleared, &warnings); err != nil {
+			t.Fatalf("AutostartGet: %v", err)
+		}
+		if profile != "" || cleared != "" || len(warnings) != 0 {
+			t.Errorf("AutostartGet = %q %q %v; want off", profile, cleared, warnings)
+		}
+		err := obj.Call(Interface+".AutostartSet", 0, "writing").Err
+		var e dbus.Error
+		if !errors.As(err, &e) || e.Name != ErrorPrefix+"RecordingMissing" {
+			t.Fatalf("AutostartSet(writing) error = %#v, want %sRecordingMissing", err, ErrorPrefix)
+		}
+		if err := obj.Call(Interface+".AutostartSet", 0, "").Err; err != nil {
+			t.Errorf("AutostartSet(\"\"): %v", err)
+		}
 	})
 
 	// FR-215 on the bus: a result travels as

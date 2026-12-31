@@ -17,7 +17,7 @@ Requires GNOME Shell 51 on Wayland.
 ### Fedora package
 
 ```sh
-sudo dnf install ./preppy-0.6.0-1.fc45.x86_64.rpm
+sudo dnf install ./preppy-0.7.0-1.fc45.x86_64.rpm
 ```
 
 The package contains the daemon, the client, the extension and the graphical
@@ -138,6 +138,14 @@ the same without a terminal. It uses the same profiles as the CLI.
   changes only when each application starts, not which window has the focus or
   is on top.
 - The trash icon next to a profile in the list deletes it.
+- **At login:** turn on "Offer to restore a profile" and choose a profile.
+  After each login a notification names the profile and the number of its
+  windows, with **Load** and **Cancel**; nothing opens before you press
+  **Load**. The notification goes away after 3 minutes. If the restore plan
+  has a warning (for example a missing monitor) or a window that will be
+  skipped, **Load** opens the plan instead, and **Restore** there starts it.
+  Deleting the profile, in the application or with `ppsave forget`, turns this
+  off.
 
 A notification reports the result and the application quits. If the
 extension is disabled, the application asks before enabling it.
@@ -159,7 +167,9 @@ a name, `ppsave stop` writes the profile `default` and replaces it without
 asking; an existing named profile is replaced only after a question (`--yes`
 skips it). `pprestore --yes` asks nothing: with several profiles it restores
 `default`. preppy closes no windows: close them yourself before you restore
-another profile in the same session.
+another profile in the same session. While a recording is open, nothing is
+restored (`pprestore` exits with 13): the windows it opened would be recorded.
+`preppy profiles` marks the profile offered at login with `(autostart)`.
 
 ### Applications in toolbox containers
 
@@ -204,6 +214,12 @@ The profile `default` is stored in `~/.local/state/preppy/recording.json`
 the same directory. Remove them with `ppsave forget [<name>]`. Recordings made
 by preppy before version 4 of the file format cannot be restored: record them
 again with `ppsave start` and `ppsave stop`.
+
+The profile offered at login is the only setting: `~/.config/preppy/autostart.json`
+(`$XDG_CONFIG_HOME` when set). While it is on, preppy also keeps
+`~/.config/autostart/io.github.bakiatmaca.Preppy.Autostart.desktop`, which
+starts `preppy-gui --autostart` at login. Turning it off removes both; preppy
+changes no other file in `~/.config/autostart`.
 
 The recording keeps what restore needs: application ids, window places, the
 masked command lines and working directories of the recorded windows, and the

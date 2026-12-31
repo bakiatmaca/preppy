@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bakiatmaca/preppy/preppy/internal/autostart"
 	"github.com/bakiatmaca/preppy/preppy/internal/cliclient"
 	"github.com/bakiatmaca/preppy/preppy/internal/extproto"
 	"github.com/bakiatmaca/preppy/preppy/internal/record"
@@ -37,13 +38,17 @@ func profilesCmd(out, errOut io.Writer) int {
 		fmt.Fprintln(out, "No profiles.")
 		return 0
 	}
-	fmt.Fprint(out, profileList(ps, false))
+	// An unreadable setting adds no mark and no message: the list is the
+	// same as without autostart (specs/autostart-profile FR-1110).
+	auto, _, _ := autostart.Load(os.Getenv)
+	fmt.Fprint(out, profileList(ps, false, auto))
 	return 0
 }
 
 // profileList is the list of FR-606, one line per profile; numbered when the
-// user chooses from it.
-func profileList(ps []record.Profile, numbered bool) string {
+// user chooses from it. The profile auto, if not "", is marked as the
+// autostart profile (specs/autostart-profile FR-1110).
+func profileList(ps []record.Profile, numbered bool, auto string) string {
 	width := 0
 	for _, p := range ps {
 		width = max(width, len(p.Name))
@@ -57,10 +62,14 @@ func profileList(ps []record.Profile, numbered bool) string {
 		}
 		fmt.Fprintf(&b, "%-*s  %s  ", width, p.Name, p.Modified.Local().Format("2006-01-02 15:04"))
 		if p.Err != nil {
-			b.WriteString("unreadable\n")
+			b.WriteString("unreadable")
 		} else {
-			fmt.Fprintf(&b, "%d window(s)\n", p.Windows)
+			fmt.Fprintf(&b, "%d window(s)", p.Windows)
 		}
+		if auto != "" && p.Name == auto {
+			b.WriteString("  (autostart)")
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -93,7 +102,7 @@ func chooseProfile(yes bool, in io.Reader, out, errOut io.Writer) (name string, 
 		return "", fail(errOut, extproto.RecordingMissing("no default profile; name one of: "+strings.Join(names, ", "))), false
 	}
 
-	fmt.Fprint(out, profileList(ps, true))
+	fmt.Fprint(out, profileList(ps, true, ""))
 	enter := "cancel"
 	if hasDefault {
 		enter = record.DefaultProfile

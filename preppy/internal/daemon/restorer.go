@@ -17,6 +17,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/bakiatmaca/preppy/preppy/internal/autostart"
 	"github.com/bakiatmaca/preppy/preppy/internal/extproto"
 	"github.com/bakiatmaca/preppy/preppy/internal/launch"
 	recording "github.com/bakiatmaca/preppy/preppy/internal/record"
@@ -86,6 +87,9 @@ type RestorerDeps struct {
 	// Files excludes the Recorder while a profile is edited
 	// (RecorderDeps.Files); NewRestorer sets one when nil.
 	Files sync.Locker
+	// RecordingOpen reports whether a recording is open (Recorder.Open):
+	// then no plan is made (specs/autostart-profile FR-1113); nil: never.
+	RecordingOpen func() bool
 }
 
 // ErrNoWindow is RemoveWindow for an order that is not in the plan.
@@ -203,6 +207,11 @@ func oldExtensionWarning(v uint32) string {
 func (r *Restorer) Plan(profile string, caller uint32) (string, restore.Plan, []string, extproto.Result) {
 	if !recording.ValidProfile(profile) {
 		return "", restore.Plan{}, nil, extproto.ProfileInvalid(recording.ProfileNameError(profile))
+	}
+	// The windows a restore opens would be recorded as new
+	// (specs/autostart-profile FR-1113).
+	if r.deps.RecordingOpen != nil && r.deps.RecordingOpen() {
+		return "", restore.Plan{}, nil, extproto.RecordingActive()
 	}
 	if !r.enter() {
 		return "", restore.Plan{}, nil, extproto.RestoreActive()
@@ -400,8 +409,60 @@ func (r *Restorer) DeleteProfile(profile string) (extproto.Result, error) {
 	defer r.leave()
 	r.deps.Files.Lock()
 	defer r.deps.Files.Unlock()
-	_, err := recording.ForgetProfile(r.deps.Getenv, profile)
+	if _, err := recording.ForgetProfile(r.deps.Getenv, profile); err != nil {
+		return extproto.Result{}, err
+	}
+	// The autostart profile is gone: autostart is off for good
+	// (specs/autostart-profile FR-1104).
+	_, err := autostart.ClearFor(r.deps.Getenv, profile)
 	return extproto.Result{}, err
+}
+
+// AutostartGet returns the autostart profile, "" when off (AutostartGet;
+// specs/autostart-profile FR-1101, FR-1105; docs/protocol.md §3.5). If the
+// file of its profile does not exist, autostart is turned off and cleared
+// names that profile. warnings: an unreadable setting file. It does not wait
+// for a restore.
+func (r *Restorer) AutostartGet() (profile, cleared string, warnings []string, err error) {
+	r.deps.Files.Lock()
+	defer r.deps.Files.Unlock()
+	if cleared, err = autostart.CheckProfile(r.deps.Getenv); err != nil {
+		return "", "", nil, err
+	}
+	profile, warn, err := autostart.Load(r.deps.Getenv)
+	if warn != "" {
+		warnings = append(warnings, warn)
+	}
+	return profile, cleared, warnings, err
+}
+
+// AutostartSet turns autostart on for profile, or off for "" (AutostartSet;
+// FR-1101…FR-1103). A profile without a file is RecordingMissing; nothing is
+// written then. err is why the files could not be written.
+func (r *Restorer) AutostartSet(profile string) (extproto.Result, error) {
+	if profile != "" && !recording.ValidProfile(profile) {
+		return extproto.ProfileInvalid(recording.ProfileNameError(profile)), nil
+	}
+	if !r.enter() {
+		return extproto.RestoreActive(), nil
+	}
+	defer r.leave()
+	r.deps.Files.Lock()
+	defer r.deps.Files.Unlock()
+	if profile != "" {
+		ok, err := autostart.Exists(r.deps.Getenv, profile)
+		if err != nil {
+			return extproto.Result{}, err
+		}
+		if !ok {
+			path, _ := recording.ProfilePath(r.deps.Getenv, profile)
+			if profile != recording.DefaultProfile {
+				path = "profile " + profile + ": " + path
+			}
+			return extproto.RecordingMissing(path), nil
+		}
+	}
+	return extproto.Result{}, autostart.Set(r.deps.Getenv, profile)
 }
 
 // loadProfile reads the recording of profile (FR-301): its path and content,

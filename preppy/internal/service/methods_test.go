@@ -95,6 +95,19 @@ type fakeRestorer struct {
 	deleted   string
 	remaining int
 	err       error
+	// autostart is the setting of AutostartGet and the argument of
+	// AutostartSet; set reports a call of AutostartSet.
+	autostart, cleared string
+	set                bool
+}
+
+func (f *fakeRestorer) AutostartGet() (string, string, []string, error) {
+	return f.autostart, f.cleared, nil, f.err
+}
+
+func (f *fakeRestorer) AutostartSet(profile string) (extproto.Result, error) {
+	f.autostart, f.set = profile, true
+	return f.res, f.err
 }
 
 func (f *fakeRestorer) RemoveWindow(id string, order uint32) (int, extproto.Result, error) {
@@ -305,4 +318,39 @@ func TestProfileReorder(t *testing.T) {
 	expect("bad order", m.ProfileReorder(":1.5", "p1", nil), "org.freedesktop.DBus.Error.InvalidArgs")
 	f.err, f.res = nil, extproto.RestoreActive()
 	expect("during a restore", m.ProfileReorder(":1.5", "p1", []uint32{2, 1}), ErrorPrefix+"RestoreActive")
+}
+
+// specs/autostart-profile FR-1102: the setting, its errors and the caller
+// check; the warnings array is never nil.
+func TestAutostartMethods(t *testing.T) {
+	f := &fakeRestorer{autostart: "coding-work", cleared: "old"}
+	m := methods{rec: fakeRecorder{}, res: f, owner: &planOwner{},
+		caller: &callerCheck{fakePeer{uid: 1000, pid: 42}, 1000, statFn(nil)}}
+	p, c, w, err := m.AutostartGet(":1.5")
+	if err != nil || p != "coding-work" || c != "old" || w == nil {
+		t.Errorf("AutostartGet = %q %q %v %v", p, c, w, err)
+	}
+	if err := m.AutostartSet(":1.5", "writing"); err != nil || f.autostart != "writing" {
+		t.Errorf("AutostartSet: %v, %q", err, f.autostart)
+	}
+	f.res = extproto.RecordingMissing("profile x: /s/preppy/profiles/x.json")
+	if err := m.AutostartSet(":1.5", "x"); err == nil || err.Name != ErrorPrefix+"RecordingMissing" {
+		t.Errorf("missing profile: %v", err)
+	}
+	f.res, f.err = extproto.Result{}, errors.New("disk full")
+	if err := m.AutostartSet(":1.5", "x"); err == nil || err.Name != "org.freedesktop.DBus.Error.Failed" {
+		t.Errorf("write error: %v", err)
+	}
+	if _, _, w, err := m.AutostartGet(":1.5"); err == nil || err.Name != "org.freedesktop.DBus.Error.Failed" || w == nil {
+		t.Errorf("read error: %v %v", err, w)
+	}
+
+	f.err, f.set = nil, false
+	m.caller.uid = 1
+	if _, _, _, err := m.AutostartGet(":1.5"); err == nil || err.Name != AccessDenied {
+		t.Errorf("denied get: %v", err)
+	}
+	if err := m.AutostartSet(":1.5", "a"); err == nil || err.Name != AccessDenied || f.set {
+		t.Errorf("denied set: %v, reached the restorer %v", err, f.set)
+	}
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bakiatmaca/preppy/preppy/internal/autostart"
 	"github.com/bakiatmaca/preppy/preppy/internal/record"
 )
 
@@ -216,5 +217,62 @@ func TestForgetProfile(t *testing.T) {
 		if code, out, _ := runCLI(c.args, nil, fmt.Errorf("connected")); code != 0 || !strings.HasPrefix(out, "Recording removed: ") || !reflect.DeepEqual(left(), c.left) {
 			t.Errorf("%q: code %d out %q left %q", c.args, code, out, left())
 		}
+	}
+}
+
+// specs/autostart-profile AC-1110: the autostart profile is marked; an
+// unreadable setting adds no mark and does not change the list.
+func TestProfilesAutostartMark(t *testing.T) {
+	withProfiles(t, "default", "coding-work", "writing")
+	if err := autostart.Set(os.Getenv, "coding-work"); err != nil {
+		t.Fatal(err)
+	}
+	plain := strings.NewReplacer("1. ", "", "2. ", "", "3. ", "").Replace(wantList)
+	want := strings.Replace(plain, "11:30  1 window(s)", "11:30  1 window(s)  (autostart)", 1)
+	if code, out, errOut := runCLI([]string{"preppy", "profiles"}, nil, fmt.Errorf("connected")); code != 0 || out != want || errOut != "" {
+		t.Errorf("code %d\n%s\nwant\n%s%s", code, out, want, errOut)
+	}
+	setting, _, _ := autostart.Paths(os.Getenv)
+	os.WriteFile(setting, []byte("{"), 0o600)
+	if code, out, errOut := runCLI([]string{"preppy", "profiles"}, nil, fmt.Errorf("connected")); code != 0 || out != plain || errOut != "" {
+		t.Errorf("unreadable setting: code %d\n%s%s", code, out, errOut)
+	}
+}
+
+// specs/autostart-profile AC-1104 (CLI path): ppsave forget of the autostart
+// profile turns autostart off, also when its file is already gone; another
+// profile leaves it on; saving the profile again does not turn it on.
+func TestForgetAutostart(t *testing.T) {
+	path := withProfiles(t, "default", "coding-work", "writing")
+	autostart.Set(os.Getenv, "coding-work")
+	setting, entry, _ := autostart.Paths(os.Getenv)
+
+	if code, out, _ := runCLI([]string{"ppsave", "forget", "writing"}, nil, fmt.Errorf("connected")); code != 0 || strings.Contains(out, "Autostart turned off") {
+		t.Errorf("another profile: code %d %q", code, out)
+	}
+	if p, _, _ := autostart.Load(os.Getenv); p != "coding-work" {
+		t.Errorf("another profile changed the setting: %q", p)
+	}
+	code, out, _ := runCLI([]string{"ppsave", "forget", "coding-work"}, nil, fmt.Errorf("connected"))
+	if code != 0 || !strings.HasSuffix(out, "Autostart turned off.\n") {
+		t.Errorf("autostart profile: code %d %q", code, out)
+	}
+	for _, p := range []string{setting, entry} {
+		if _, err := os.Lstat(p); err == nil {
+			t.Errorf("%s left", p)
+		}
+	}
+	app := "a.desktop"
+	record.Write(path("coding-work"), record.Encode(record.Recording{Windows: []record.Window{{Order: 1, AppID: &app}}}, time.Unix(0, 0)))
+	if p, _, _ := autostart.Load(os.Getenv); p != "" {
+		t.Errorf("a new profile of the same name: %q", p)
+	}
+
+	// The file was removed by hand before ppsave forget.
+	autostart.Set(os.Getenv, "coding-work")
+	os.Remove(path("coding-work"))
+	code, out, _ = runCLI([]string{"ppsave", "forget", "coding-work"}, nil, fmt.Errorf("connected"))
+	if code != 0 || out != "No recording to remove.\nAutostart turned off.\n" {
+		t.Errorf("no file: code %d %q", code, out)
 	}
 }

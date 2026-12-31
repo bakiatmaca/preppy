@@ -55,17 +55,19 @@ class MainWindow extends Adw.ApplicationWindow {
     }
 
     // start runs the start checks, then shows the profiles. Any failure is
-    // shown and the application quits (FR-802, FR-803).
+    // shown and the application quits (FR-802, FR-803). Returns whether the
+    // profiles are shown.
     async start() {
         try {
             await daemon.handshake();
         } catch (e) {
             await this._fatal(e);
-            return;
+            return false;
         }
         if (!await this._checkExtension())
-            return;
+            return false;
         await this.reload();
+        return true;
     }
 
     async _fatal(e) {
@@ -106,18 +108,11 @@ class MainWindow extends Adw.ApplicationWindow {
     // _waitActive: '' when the extension is ACTIVE within ENABLE_WAIT_MS,
     // otherwise why not.
     async _waitActive() {
-        let last = 'unknown';
-        for (let waited = 0; ; waited += ENABLE_POLL_MS) {
-            const info = await daemon.extensionInfo();
-            const s = info === null ? null : ext.stateOf(info);
-            if (s === ext.STATE_ACTIVE)
-                return '';
-            if (s !== null)
-                last = String(s);
-            if (waited >= ENABLE_WAIT_MS)
-                return `The GNOME extension did not become active (state: ${clean(last)})`;
-            await sleep(ENABLE_POLL_MS);
-        }
+        const {active, info} = await ext.waitActive(() => daemon.extensionInfo(), sleep, ENABLE_WAIT_MS, ENABLE_POLL_MS);
+        if (active)
+            return '';
+        const s = info === null ? null : ext.stateOf(info);
+        return `The GNOME extension did not become active (state: ${clean(s === null ? 'unknown' : String(s))})`;
     }
 
     // reload reads the profiles (FR-805).
@@ -160,25 +155,96 @@ class MainWindow extends Adw.ApplicationWindow {
             group.add(r);
         }
         const prefs = new Adw.PreferencesPage();
+        prefs.add(await this._autostartGroup(profiles));
         prefs.add(group);
         this._listHolder.set_child(prefs);
+    }
+
+    // _autostartGroup is the setting of specs/autostart-profile FR-1109
+    // (design D-11): a switch and the profile it offers at login. The setting
+    // is read again on every reload; AutostartGet may have turned it off
+    // because its profile is gone (FR-1105).
+    async _autostartGroup(profiles) {
+        const group = new Adw.PreferencesGroup({title: 'At login'});
+        let setting = {profile: '', cleared: '', warnings: []};
+        try {
+            setting = await daemon.autostartGet();
+        } catch (e) {
+            setting.warnings = [errorText(e)];
+        }
+        this._autostart = setting.profile;
+        const notes = setting.warnings.map(clean);
+        if (setting.cleared)
+            notes.push(`Autostart was turned off: profile ${clean(setting.cleared)} not found.`);
+        group.description = notes.join('\n');
+
+        const names = profiles.filter(p => !p.error).map(p => p.name);
+        const sw = new Adw.SwitchRow({title: 'Offer to restore a profile', use_markup: false,
+            subtitle: 'A notification at login asks before anything is opened.',
+            active: setting.profile !== '', sensitive: names.length > 0});
+        const model = Gtk.StringList.new(names.map(clean));
+        const combo = new Adw.ComboRow({title: 'Profile', use_markup: false, model, sensitive: sw.active});
+        const current = names.indexOf(setting.profile);
+        if (current >= 0)
+            combo.selected = current;
+        let busy = false;
+        const apply = async () => {
+            if (busy)
+                return;
+            busy = true;
+            const profile = sw.active && combo.selected < names.length ? names[combo.selected] : '';
+            try {
+                await daemon.autostartSet(profile);
+                this._autostart = profile;
+                this._app.autostartChanged();
+            } catch (e) {
+                await alert(this, 'Could not change autostart', errorText(e));
+                await this.reload();
+                return;
+            } finally {
+                busy = false;
+            }
+            combo.sensitive = sw.active;
+        };
+        sw.connect('notify::active', () => apply());
+        combo.connect('notify::selected', () => {
+            if (sw.active)
+                apply();
+        });
+        group.add(sw);
+        group.add(combo);
+        return group;
     }
 
     _deleteProfileButton(name) {
         return deleteButton(`Delete profile ${clean(name)}`, () => this._deleteProfile(name));
     }
 
-    // _deleteProfile (specs/profile-edit FR-910).
+    // _deleteProfile (specs/profile-edit FR-910). Deleting the autostart
+    // profile turns autostart off in the daemon (specs/autostart-profile
+    // FR-1104, FR-1109).
     async _deleteProfile(name) {
-        const {heading, body} = deleteQuestion(name);
+        const autostart = name === this._autostart;
+        const {heading, body} = deleteQuestion(name, autostart);
         if (!await ask(this, heading, body, 'Delete', {destructive: true}))
             return;
         try {
             await daemon.deleteProfile(name);
+            if (autostart)
+                this._app.autostartChanged();
         } catch (e) {
             await alert(this, 'Could not delete the profile', errorText(e));
         }
         await this.reload();
+    }
+
+    // showOffered runs the start checks and shows the plan the autostart offer
+    // made (specs/autostart-profile FR-1108): its Restore button is the
+    // confirmation. The plan was made on this connection, so its plan_id
+    // stays valid.
+    async showOffered(profile, plan) {
+        if (await this.start())
+            await this._showPlan(profile, false, plan);
     }
 
     // _removeWindow removes one entry of the plan shown, then shows a fresh
@@ -233,11 +299,12 @@ class MainWindow extends Adw.ApplicationWindow {
 
     // _showPlan asks for the plan and shows it; nothing is launched (FR-806).
     // refresh: the plan page is open and gets the new plan; without one the
-    // list is shown again. Returns whether a plan is shown.
-    async _showPlan(profile, refresh = false) {
-        let plan;
+    // list is shown again. given: a plan made already (showOffered). Returns
+    // whether a plan is shown.
+    async _showPlan(profile, refresh = false, given = null) {
+        let plan = given;
         try {
-            plan = await daemon.restorePlan(profile);
+            plan ??= await daemon.restorePlan(profile);
         } catch (e) {
             await alert(this, 'No plan', errorText(e));
             if (refresh)

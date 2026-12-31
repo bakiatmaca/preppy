@@ -20,6 +20,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/bakiatmaca/preppy/preppy/internal/autostart"
 	"github.com/bakiatmaca/preppy/preppy/internal/bus"
 	"github.com/bakiatmaca/preppy/preppy/internal/daemon"
 	"github.com/bakiatmaca/preppy/preppy/internal/display"
@@ -73,10 +74,15 @@ func serve() error {
 	defer conn.Close()
 	// The recorder and the restorer both change profile files.
 	files := &sync.Mutex{}
-	res := newRestorer(conn, files)
-	if err := service.Start(conn, newRecorder(conn, files, res.Exclusive), res); err != nil {
+	// No plan while a recording is open (specs/autostart-profile FR-1113);
+	// rec is set before the interface is published.
+	var rec *daemon.Recorder
+	res := newRestorer(conn, files, func() bool { return rec.Open() })
+	rec = newRecorder(conn, files, res.Exclusive)
+	if err := service.Start(conn, rec, res); err != nil {
 		return err
 	}
+	checkAutostartGUI(files, os.Getenv, exec.LookPath, os.Stderr)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
@@ -135,7 +141,7 @@ func selfExe() string {
 // newRestorer wires the restore (specs/restore T-310): the extension over
 // conn, the .desktop files under /, DisplayConfig, and launching in the
 // session environment preppyd was started with (the systemd user manager's).
-func newRestorer(conn *dbus.Conn, files sync.Locker) *daemon.Restorer {
+func newRestorer(conn *dbus.Conn, files sync.Locker, recordingOpen func() bool) *daemon.Restorer {
 	caller := bus.ConnCaller{Conn: conn}
 	shell := shellclient.New(conn)
 	env := resolve.Env{
@@ -162,5 +168,21 @@ func newRestorer(conn *dbus.Conn, files sync.Locker) *daemon.Restorer {
 		Files:                   files,
 		Parents:                 func(pid uint32) []uint32 { return procctx.ParentPIDs(procctx.OS(), pid) },
 		ContainerOf:             func(pid uint32) string { return procctx.Container(procctx.OS(), pid) },
+		RecordingOpen:           recordingOpen,
 	})
+}
+
+// checkAutostartGUI turns autostart off if the GUI it starts is not installed
+// any more (specs/autostart-profile FR-1112), once at every start, after the
+// bus name is owned. A failure is logged; the daemon goes on.
+func checkAutostartGUI(files sync.Locker, getenv func(string) string, lookPath func(string) (string, error), log io.Writer) {
+	files.Lock()
+	defer files.Unlock()
+	cleared, err := autostart.CheckGUI(getenv, lookPath)
+	switch {
+	case err != nil:
+		fmt.Fprintln(log, "preppyd: autostart check:", err)
+	case cleared:
+		fmt.Fprintln(log, "preppyd: autostart turned off: "+autostart.GUIBinary+" is not installed")
+	}
 }

@@ -177,16 +177,38 @@ func (o fileOps) withDefaults() fileOps {
 // removed (FR-213b); the error wraps the OS error. The directory is created
 // with mode 0700 if missing; the file has mode 0600.
 func Write(path string, data []byte) error {
-	return write(path, data, fileOps{}.withDefaults())
+	return write(path, data, fileOps{}.withDefaults(), writeOpts{})
 }
 
-func write(path string, data []byte, ops fileOps) (err error) {
+// WriteShared is Write for a file in a directory that other programs own,
+// such as ~/.config/autostart (specs/autostart-profile FR-1103): the
+// directory is created with mode 0700 if missing, but the mode of an
+// existing directory is never changed. pattern names the temporary file
+// (os.CreateTemp); it must not match the files that others read from the
+// directory, so that a half-written file is never read.
+func WriteShared(path string, data []byte, pattern string) error {
+	return write(path, data, fileOps{}.withDefaults(), writeOpts{keepDir: true, pattern: pattern})
+}
+
+// writeOpts are the differences between Write and WriteShared.
+type writeOpts struct {
+	keepDir bool   // do not restrict an existing directory
+	pattern string // temporary file pattern; "" is the recording's
+}
+
+func write(path string, data []byte, ops fileOps, opts writeOpts) (err error) {
 	dir := filepath.Dir(path)
 	if err := ops.mkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
-	restrictDir(dir)
-	f, err := ops.createTemp(dir, ".recording-*.tmp")
+	if !opts.keepDir {
+		restrictDir(dir)
+	}
+	pattern := opts.pattern
+	if pattern == "" {
+		pattern = ".recording-*.tmp"
+	}
+	f, err := ops.createTemp(dir, pattern)
 	if err != nil {
 		return fmt.Errorf("create temporary file in %s: %w", dir, err)
 	}

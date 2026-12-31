@@ -5,7 +5,7 @@
 # (preppy/, preppy-shell-extension/ and preppy-gui/ of the same repository).
 
 Name:           preppy
-Version:        0.6.0
+Version:        0.7.0
 Release:        1%{?dist}
 Summary:        Record and restore the applications of a GNOME session
 
@@ -110,6 +110,12 @@ EOF
 %{_datadir}/icons/hicolor/symbolic/apps/io.github.bakiatmaca.Preppy.Gui-symbolic.svg
 
 %changelog
+* Thu Dec 31 2026 krundev <krundev@example.com> - 0.7.0-1
+- Offer a chosen profile at login: the GNOME application sets the profile, a
+  notification asks with Load and Cancel (specs/autostart-profile)
+- No restore while a recording is open (RecordingActive)
+- D-Bus interface 1.9: AutostartGet, AutostartSet
+
 * Fri Dec 25 2026 krundev <krundev@example.com> - 0.6.0-1
 - Change the launch order of a profile in the GNOME application, by drag and
   drop or with Alt+Up and Alt+Down (specs/profile-reorder)

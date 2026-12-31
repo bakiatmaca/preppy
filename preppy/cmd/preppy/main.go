@@ -29,6 +29,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 
+	"github.com/bakiatmaca/preppy/preppy/internal/autostart"
 	"github.com/bakiatmaca/preppy/preppy/internal/bus"
 	"github.com/bakiatmaca/preppy/preppy/internal/cliclient"
 	"github.com/bakiatmaca/preppy/preppy/internal/extdirs"
@@ -193,6 +194,16 @@ func forget(profile string, out, errOut io.Writer, getenv func(string) string) i
 	}
 	if len(removed) == 0 {
 		fmt.Fprintln(out, "No recording to remove.")
+	}
+	// The autostart profile is gone: autostart is off for good, also when
+	// there was no file (specs/autostart-profile FR-1104).
+	cleared, err := autostart.ClearFor(getenv, profile)
+	if err != nil {
+		fmt.Fprintln(errOut, "preppy: autostart:", clean(err.Error()))
+		return 1
+	}
+	if cleared {
+		fmt.Fprintln(out, "Autostart turned off.")
 	}
 	return 0
 }

@@ -74,6 +74,8 @@ profiles.
   icon in the profile list deletes a profile. Every removal asks first.
 - **Reorder:** drag the rows of the restore plan, or press Alt+Up and Alt+Down,
   to change the order in which the applications start.
+- **At login:** choose a profile to be offered after each login. A
+  notification asks with "Load" and "Cancel"; nothing opens before "Load".
 
 | Profiles | Restore plan | Save layout |
 |:---:|:---:|:---:|

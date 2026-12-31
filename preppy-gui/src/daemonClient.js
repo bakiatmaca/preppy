@@ -15,8 +15,9 @@ const ERROR_PREFIX = `${IFACE}.Error.`;
 
 // The GUI needs ListProfiles (v1.5), RecordCancel (v1.6), the profile editing
 // methods (v1.7; specs/profile-edit FR-912) and ProfileReorder (v1.8;
-// specs/profile-reorder FR-1010).
-export const MIN_VERSION = 8;
+// specs/profile-reorder FR-1010) and AutostartGet, AutostartSet (v1.9;
+// specs/autostart-profile FR-1102).
+export const MIN_VERSION = 9;
 
 // Timeout of the short calls; RestoreRun has its own (FR-807).
 const TIMEOUT_MS = 30 * 1000;
@@ -169,6 +170,19 @@ export async function reorderProfile(planId, orders) {
 // deleteProfile (specs/profile-edit FR-911).
 export async function deleteProfile(profile) {
     await daemonCall('ProfileDelete', new GLib.Variant('(s)', [profile]), null);
+}
+
+// autostartGet → {profile ('' = off), cleared, warnings} (specs/autostart-profile
+// FR-1101, FR-1105; protocol §3.5).
+export async function autostartGet() {
+    const reply = await daemonCall('AutostartGet', null, '(ssas)');
+    const [profile, cleared, warnings] = reply.deepUnpack();
+    return {profile, cleared, warnings};
+}
+
+// autostartSet: '' turns autostart off (FR-1101…FR-1103).
+export async function autostartSet(profile) {
+    await daemonCall('AutostartSet', new GLib.Variant('(s)', [profile]), null);
 }
 
 // --- GNOME Shell's extension API (not the daemon contract; K18).

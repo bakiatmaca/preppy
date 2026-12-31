@@ -8,7 +8,8 @@
 // (specs/profiles); v1.5 adds ListProfiles (specs/gui); v1.6 adds
 // RecordCancel (specs/record FR-220); v1.7 adds ProfileRemoveWindow,
 // RecordStopAppend and ProfileDelete (specs/profile-edit); v1.8 adds
-// ProfileReorder (specs/profile-reorder).
+// ProfileReorder (specs/profile-reorder); v1.9 adds AutostartGet and
+// AutostartSet (specs/autostart-profile).
 package service
 
 import (
@@ -34,8 +35,8 @@ const (
 )
 
 // Minor is the minor version of io.github.bakiatmaca.Preppy1 (Version, u):
-// 8 in v1.8 (docs/protocol.md §4; launch order, specs/profile-reorder).
-const Minor uint32 = 8
+// 9 in v1.9 (docs/protocol.md §4; autostart, specs/autostart-profile).
+const Minor uint32 = 9
 
 // ErrorPrefix starts the D-Bus error names of the results of
 // docs/protocol.md §5.2.
@@ -58,6 +59,8 @@ type Restorer interface {
 	RemoveWindow(id string, order uint32) (remaining int, res extproto.Result, err error)
 	Reorder(id string, orders []uint32) (extproto.Result, error)
 	DeleteProfile(profile string) (extproto.Result, error)
+	AutostartGet() (profile, cleared string, warnings []string, err error)
+	AutostartSet(profile string) (extproto.Result, error)
 }
 
 // methods holds the exported D-Bus methods of Interface; godbus exports
@@ -268,6 +271,33 @@ func (m methods) ProfileDelete(sender dbus.Sender, profile string) *dbus.Error {
 	return asError(r)
 }
 
+// AutostartGet returns the profile offered at session start, "" when off
+// (specs/autostart-profile FR-1101, FR-1105; docs/protocol.md §3.5). The
+// array is never nil.
+func (m methods) AutostartGet(sender dbus.Sender) (profile, cleared string, warnings []string, err *dbus.Error) {
+	if e := m.denied(sender); e != nil {
+		return "", "", []string{}, e
+	}
+	p, c, w, e := m.res.AutostartGet()
+	if e != nil {
+		return "", "", []string{}, dbus.MakeFailedError(e)
+	}
+	return p, c, nonNil(w), nil
+}
+
+// AutostartSet sets the autostart profile; "" turns autostart off
+// (FR-1101…FR-1103).
+func (m methods) AutostartSet(sender dbus.Sender, profile string) *dbus.Error {
+	if e := m.denied(sender); e != nil {
+		return e
+	}
+	r, err := m.res.AutostartSet(profile)
+	if err != nil {
+		return dbus.MakeFailedError(err)
+	}
+	return asError(r)
+}
+
 // asError is nil for success, otherwise the result's D-Bus error: its name
 // and, as the only body value, its detail (docs/protocol.md §3.1).
 func asError(r extproto.Result) *dbus.Error {
@@ -328,6 +358,14 @@ var methodsIntrospection = []introspect.Method{
 	{Name: "ProfileReorder", Args: []introspect.Arg{
 		{Name: "plan_id", Type: "s", Direction: "in"},
 		{Name: "orders", Type: "au", Direction: "in"},
+	}},
+	{Name: "AutostartGet", Args: []introspect.Arg{
+		{Name: "profile", Type: "s", Direction: "out"},
+		{Name: "cleared", Type: "s", Direction: "out"},
+		{Name: "warnings", Type: "as", Direction: "out"},
+	}},
+	{Name: "AutostartSet", Args: []introspect.Arg{
+		{Name: "profile", Type: "s", Direction: "in"},
 	}},
 }
 

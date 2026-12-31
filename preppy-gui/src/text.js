@@ -193,9 +193,11 @@ export function removeQuestion(profile, entry, last) {
     return {heading, body: `This window is removed from profile ${clean(profile)}. The other windows stay.`};
 }
 
-// deleteQuestion is the confirmation before a profile is deleted (FR-910).
-export function deleteQuestion(profile) {
-    return {heading: `Delete profile ${clean(profile)}?`, body: 'The saved layout is deleted. This cannot be undone.'};
+// deleteQuestion is the confirmation before a profile is deleted (FR-910);
+// autostart: it is the autostart profile (specs/autostart-profile FR-1109).
+export function deleteQuestion(profile, autostart = false) {
+    const body = 'The saved layout is deleted. This cannot be undone.';
+    return {heading: `Delete profile ${clean(profile)}?`, body: autostart ? `${body} Autostart will be turned off.` : body};
 }
 
 export function addSummary(profile, windows, warnings) {

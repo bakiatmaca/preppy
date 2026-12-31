@@ -174,7 +174,7 @@ func TestWriteFailureKeepsPrevious(t *testing.T) {
 			if err := os.WriteFile(p, []byte("previous\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			err := write(p, []byte("next\n"), ops.withDefaults())
+			err := write(p, []byte("next\n"), ops.withDefaults(), writeOpts{})
 			if err == nil {
 				t.Fatal("no error")
 			}
@@ -283,5 +283,70 @@ func TestHashSerial(t *testing.T) {
 	now := []Monitor{{MonitorID: MonitorID{Serial: "s"}}}
 	if h := HashMonitors(now, nil); h[0].Serial != r.Monitors[0].Serial || now[0].Serial != "s" {
 		t.Error("HashMonitors wrong or modified its input")
+	}
+}
+
+// specs/autostart-profile FR-1103, AC-1103: WriteShared never changes the
+// mode of an existing directory, writes a 0600 file, leaves no temporary file
+// and does not touch the other files of the directory.
+func TestWriteSharedKeepsDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "autostart")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "other.desktop")
+	if err := os.WriteFile(other, []byte("[Desktop Entry]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "x.desktop")
+	for _, data := range []string{"one\n", "two\n"} {
+		if err := WriteShared(p, []byte(data), ".x-*.tmp"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o755 {
+		t.Errorf("dir mode = %v; want 0755", fi.Mode().Perm())
+	}
+	if got, _ := os.ReadFile(p); string(got) != "two\n" {
+		t.Errorf("content = %q", got)
+	}
+	if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o600 {
+		t.Errorf("file mode = %v; want 0600", fi.Mode().Perm())
+	}
+	if got, _ := os.ReadFile(other); string(got) != "[Desktop Entry]\n" {
+		t.Errorf("other file changed: %q", got)
+	}
+	if fi, _ := os.Stat(other); fi.Mode().Perm() != 0o644 {
+		t.Errorf("other file mode = %v", fi.Mode().Perm())
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 2 {
+		t.Errorf("entries = %v; want x.desktop and other.desktop", entries)
+	}
+}
+
+func TestWriteSharedCreatesDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new", "autostart")
+	if err := WriteShared(filepath.Join(dir, "x.desktop"), []byte("x"), ".x-*.tmp"); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(dir); fi.Mode().Perm() != 0o700 {
+		t.Errorf("dir mode = %v; want 0700", fi.Mode().Perm())
+	}
+}
+
+// The temporary file uses the given pattern, so it never ends in .desktop.
+func TestWriteSharedPattern(t *testing.T) {
+	dir := t.TempDir()
+	var seen string
+	ops := fileOps{createTemp: func(d, pattern string) (tempFile, error) {
+		seen = pattern
+		return os.CreateTemp(d, pattern)
+	}}.withDefaults()
+	if err := write(filepath.Join(dir, "x.desktop"), []byte("x"), ops, writeOpts{keepDir: true, pattern: ".x-*.tmp"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen != ".x-*.tmp" {
+		t.Errorf("pattern = %q", seen)
 	}
 }
