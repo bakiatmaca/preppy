@@ -10,7 +10,7 @@ application live next to it in the same repository, in
 [preppy-shell-extension](../preppy-shell-extension) and
 [preppy-gui](../preppy-gui).
 
-Requires GNOME Shell 51 on Wayland.
+Requires GNOME Shell 50 or 51 on Wayland.
 
 ## Install
 

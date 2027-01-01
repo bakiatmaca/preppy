@@ -8,6 +8,9 @@
 # Usage (on the development machine): tools/integration-test.sh
 # Env:   PREPPY_VM    ssh host (default: preppy-vm)
 #        PREPPY_REPO  the preppy (Go) repository (default: ../preppy next to this repo)
+#        NESTED_IMAGE optional podman image for the nested sessions (e.g.
+#                     localhost/preppy-gnome50:44); passed on to tools/nested-test.sh through the
+#                     environment (specs/gnome50-support FR-1306). Unset: the VM's gnome-shell.
 #
 # Steps:
 #   0. Refuse to start (installing nothing) if ~/.local/share/gnome-shell/extensions/<uuid>
@@ -60,7 +63,7 @@ main_state() {
 user_ext_exists() { ssh "$HOST" "test -e ~/.local/share/gnome-shell/extensions/$UUID"; }
 
 # --- 0. preconditions (nothing is installed if they fail)
-echo "== preconditions on $HOST"
+echo "== preconditions on $HOST${NESTED_IMAGE:+ (nested sessions in $NESTED_IMAGE)}"
 VM_HOME=$(ssh "$HOST" 'echo "$HOME"') || { fail "ssh $HOST failed"; finish; }
 if user_ext_exists; then
     fail "~/.local/share/gnome-shell/extensions/$UUID exists on $HOST before the run; nothing installed"

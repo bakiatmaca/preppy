@@ -29,6 +29,10 @@
 #                    state is expected after disable, the "[<name>] enable/disable" log
 #                    lines are not required, and with ERROR the log lines that carry
 #                    PREPPY-TEST-ERROR (the variant's own error) are not counted as errors.
+#        NESTED_IMAGE  optional podman image on the VM (e.g. localhost/preppy-gnome50:44, built
+#                    by tools/build-gnome50-image.sh) in which the nested session runs instead
+#                    of the VM's own gnome-shell (specs/gnome50-support FR-1306). Unset: the
+#                    VM's gnome-shell, as before. See "NESTED_IMAGE" below.
 # Exit:  0 if every check passed, 1 otherwise.
 #
 # The extension files (EXT_FILES) go to ~/preppy-nested/src/<uuid>, the tests/ directory
@@ -45,6 +49,22 @@
 # data/ and runtime/ are deleted after the run (FUSE mounts under them are unmounted first).
 # The main session's xdg-document-portal must be active before the run and is compared
 # afterwards; the script never restarts it.
+#
+# NESTED_IMAGE (test VM only; user decision of 2027-01-01, specs/gnome50-support): the remote
+# part runs in `podman run --rm` with
+#   --userns=keep-id            the VM user's uid, so the caller checks, logind and the file
+#                               owners are the same as without an image
+#   --tmpfs $HOME, -v $HOME/preppy-nested   the same paths as on the VM (PREPPY_DEV_DAEMON,
+#                               caller copies, logs); nothing else of the VM's home is visible
+#   -v /run/dbus/system_bus_socket          gnome-shell needs logind at start-up
+#                               (misc/loginManager.js) and a container has no system bus
+#   --security-opt label=disable            SELinux denies a container the VM's system bus
+# Risk: SELinux confinement is off for this container, and the VM's system bus is reachable
+# with the VM user's rights: the same rights as a nested shell started on the VM without an
+# image, not more. Use it only on the test VM, never on a desktop in daily use.
+# The leftover and main-session checks still run on the VM itself (they see the container's
+# processes and mounts). Shell and preppyd run in the same container, so they share a mount
+# namespace (docs/protocol.md §2.2 step 6).
 set -uo pipefail
 
 HOST=${PREPPY_VM:-preppy-vm}
@@ -56,6 +76,7 @@ SHELL_ENV=${SHELL_ENV:-}
 EXT_SRC=${EXT_SRC:-}
 EXPECT_STATE=${EXPECT_STATE:-ACTIVE}
 VIRTUAL_MONITORS=${VIRTUAL_MONITORS:-1280x800}
+NESTED_IMAGE=${NESTED_IMAGE:-}
 # Files and directories of the installed extension (relative to the repo); add new modules here.
 EXT_FILES=(metadata.json extension.js callerCheck.js placement.js placeWindow.js)
 UUID=$(sed -n 's/^ *"uuid": *"\([^"]*\)".*/\1/p' "$REPO/metadata.json")
@@ -92,6 +113,8 @@ fi
 [[ $SCENARIO_TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "SCENARIO_TIMEOUT must be a positive integer"; exit 1; }
 [[ $VIRTUAL_MONITORS =~ ^[1-9][0-9]*x[1-9][0-9]*( [1-9][0-9]*x[1-9][0-9]*)*$ ]] \
     || { echo "VIRTUAL_MONITORS must be WxH sizes separated by single spaces: '$VIRTUAL_MONITORS'"; exit 1; }
+[ -z "$NESTED_IMAGE" ] || [[ $NESTED_IMAGE =~ ^[a-z0-9][a-z0-9./:_-]*$ ]] \
+    || { echo "NESTED_IMAGE must be an image name ([a-z0-9./:_-]): '$NESTED_IMAGE'"; exit 1; }
 read -ra SHELL_ENV_ITEMS <<<"$SHELL_ENV"
 for kv in "${SHELL_ENV_ITEMS[@]}"; do
     [[ $kv =~ ^[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:,@%+=-]*$ ]] \
@@ -135,11 +158,17 @@ else
     ssh "$HOST" 'rm -rf ~/preppy-nested/src/tests' || { echo "ssh $HOST failed"; exit 1; }
 fi
 
-echo "== nested run"
+echo "== nested run${NESTED_IMAGE:+ in $NESTED_IMAGE}"
 # ssh joins its arguments into one remote command line: quote each one.
 REMOTE_ARGS=$(printf ' %q' "$UUID" "$STAMP" "$HOLD" "$SCENARIO" "$SCENARIO_TIMEOUT" "$EXPECT_STATE" \
     "$VIRTUAL_MONITORS" "${SHELL_ENV_ITEMS[@]}")
-ssh "$HOST" "bash -s --$REMOTE_ARGS" <<'REMOTE'
+REMOTE_CMD="bash -s --$REMOTE_ARGS"
+if [ -n "$NESTED_IMAGE" ]; then  # see "NESTED_IMAGE" at the top; \$HOME expands on the VM
+    REMOTE_CMD="podman run --rm -i --userns=keep-id --security-opt label=disable \
+--tmpfs \$HOME -e HOME=\$HOME -v \$HOME/preppy-nested:\$HOME/preppy-nested \
+-v /run/dbus/system_bus_socket:/run/dbus/system_bus_socket $NESTED_IMAGE $REMOTE_CMD"
+fi
+ssh "$HOST" "$REMOTE_CMD" <<'REMOTE'
 set -u
 UUID=$1 STAMP=$2 HOLD=$3 SCENARIO=$4 SCENARIO_TIMEOUT=$5 EXPECT_STATE=$6 VIRTUAL_MONITORS=$7
 shift 7   # the rest: SHELL_ENV items for the nested gnome-shell only

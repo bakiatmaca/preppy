@@ -2,6 +2,6 @@
     "uuid": "preppy@bakiatmaca.github.io",
     "name": "Preppy",
     "description": "Window detection and placement for the Preppy daemon.",
-    "shell-version": ["51"],
+    "shell-version": ["50", "51"],
     "url": "https://github.com/bakiatmaca/preppy"
 }

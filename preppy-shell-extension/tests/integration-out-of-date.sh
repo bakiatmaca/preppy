@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # T-041 run 3, scenario for tools/nested-test.sh with EXT_SRC=tests/ext-out-of-date
-# EXPECT_STATE=OUT_OF_DATE (started by tools/integration-test.sh): shell-version ["50"] on
-# GNOME Shell 51; preppyd --check-extension -> ExtensionOutOfDate, "update the extension"
+# EXPECT_STATE=OUT_OF_DATE (started by tools/integration-test.sh): shell-version ["49"] on
+# GNOME Shell 50 and 51; preppyd --check-extension -> ExtensionOutOfDate, "update the extension"
 # (AC-109g). That its exit code differs from run 1's ExtensionMissing code is checked by
 # tools/integration-test.sh from the "integration CODE" lines.
 set -uo pipefail
