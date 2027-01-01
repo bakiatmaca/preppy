@@ -4,7 +4,7 @@
 > three projects), `../preppy-shell-extension/tools/unit-test.sh`, `../preppy-gui/tools/unit-test.sh`.
 > Repositories: **P** = `preppy`, **E** = `../preppy-shell-extension`, **G** = `../preppy-gui`, **R** = the repository
 > root (`.github/`, root `AGENTS.md`).
-> Status: T-1201…T-1206 done (2027-01-01); T-1207 waits for the user's push.
+> Status: T-1201…T-1206 done (2027-01-01); T-1207: CI green, negative checks skipped by the user (not done).
 
 ## Rules
 
@@ -127,7 +127,7 @@
   three files: root +3/-1, extension +6, GUI +4/-1. AC-1209: all three mention `--local` and
   `ci-js-tests` (the root one through its CI line).
 
-#### T-1207 · CI run and negative checks (R)
+#### T-1207 · CI run and negative checks (R) — ⏸ not done: negative checks skipped (user, 2027-01-01)
 - **Content:** after the user pushes: AC-1203a (three green jobs, digest in the log). On a throw-away branch
   made by the user: AC-1203b, AC-1205, AC-1206 (job), AC-1207b, one at a time; the branch is deleted
   afterwards.
@@ -135,8 +135,15 @@
 - **Depends on:** T-1204, T-1206
 - **Verification:** the CI results, read by the user or with `gh run list` / `gh run view` (user's terminal:
   the sandbox has no network).
-- **Finding (2027-01-01), outside this spec:** `make dist` in `preppy-shell-extension/Makefile` and
+- **Finding (2027-01-01), outside this spec (resolved):** `make dist` in `preppy-shell-extension/Makefile` and
   `preppy-gui/Makefile` does not fail when `git ls-files` fails (the pipe `git ls-files | grep | tar`
   returns the status of `tar`): an empty release archive is possible (specs/packaging FR-405). Given to the
-  user; not changed here.
+  user; fixed in `specs/packaging` T-417 (user decision 2027-01-01).
 - **Run 1 (2027-01-01):** `extension` red at `dist` ("dubious ownership", empty archive) → fixed in T-1204.
+- **Run 2 (2027-01-01):** `check`, `extension`, `gui` green (reported by the user). AC-1203a passed as far as
+  reported; the digest in the log and the `preppy-gui-<commit>` archive name were not reported. Open: AC-1203b,
+  AC-1205, AC-1206 (job), AC-1207b on a throw-away branch.
+- **Decision (2027-01-01, user):** the negative checks are not run. Not verified in CI: AC-1203b, AC-1205,
+  AC-1206 (job), AC-1207b. Verified elsewhere: AC-1206 at script level (T-1202), the failure path of the
+  unit test loop (AC-1201b, T-1202/T-1203), the empty-archive check (T-1204). The task stays open because its
+  verification did not run in full (`preppy/AGENTS.md`).

@@ -42,6 +42,9 @@ uninstall:
 DIST_EXCLUDE := ^(tests|tools|logs|\.claude)/|^(\.gitignore|AGENTS\.md|SECURITY_[A-Za-z0-9_]+\.md)$$
 
 dist:
+	@# Stop if git cannot list the tracked files ("dubious ownership", no repository): the pipe
+	@# below takes the status of tar only and would pack an empty archive.
+	@git ls-files --error-unmatch Makefile >/dev/null || { echo "make dist: git cannot list the tracked files" >&2; exit 1; }
 	@test -z "$$(git status --porcelain -- .)" || \
 		echo "make dist: warning: working tree is not clean; the archive contains uncommitted changes" >&2
 	git ls-files -z | grep -zEv '$(DIST_EXCLUDE)' | \
