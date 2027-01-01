@@ -2,18 +2,20 @@
 
 ## Goal
 Every push and pull request runs the GJS unit tests of preppy-shell-extension and preppy-gui and cheap
-static checks automatically, in the same Fedora 45 environment as the target, so that a regression in the
+static checks automatically, in the same Fedora 45 and Fedora 44 environments as the targets (Fedora 44 added by
+`specs/gnome50-support`), so that a regression in the
 extension's caller check logic (K19) or in the GUI's pure modules fails CI. The same check can be
 reproduced on preppy-vm in a container.
 
 ## In scope
 - The unit tests of the extension: `preppy-shell-extension/tests/unit/*.test.js`, run with `gjs -m`.
 - The unit tests of the GUI: `preppy-gui/tests/unit/*.test.js`, run with `gjs -m`.
-- Two new jobs in `.github/workflows/ci.yml`, in a `fedora:45` container image pinned by digest.
+- Two new jobs in `.github/workflows/ci.yml`, in a `fedora:45` container image pinned by digest (and, as a
+  matrix, `fedora:44`: `specs/gnome50-support` FR-1308).
 - A local run mode of both `tools/unit-test.sh` scripts, so that CI, the VM and the container run the same
   script with the same test list.
 - Static checks: `make check-desktop` (desktop-file-validate) for the GUI; for the extension, `metadata.json`
-  is valid JSON, has a `uuid` and lists "51" in `shell-version`.
+  is valid JSON, has a `uuid` and lists "50" and "51" in `shell-version` (amended by `specs/gnome50-support` FR-1302/FR-1310).
 - `make dist` check in both projects: the archive is built and contains no development-only files
   (`tests/`, `tools/`, `AGENTS.md`, `SECURITY_*.md`).
 - Verification on preppy-vm with the same image in a podman or toolbox container, with the same commands.
@@ -28,7 +30,8 @@ reproduced on preppy-vm in a container.
 - GTK-dependent GUI modules (`mainWindow.js`, `ui.js`, `addWindow.js` …) and running the GUI on screen.
 - Lint and formatting (eslint, shellcheck): a new tool and a new dependency.
 - The RPM build and `rpmlint`: they stay in the toolbox container on the VM.
-- Environments other than Fedora 45 (Ubuntu gjs, other GNOME releases).
+- Environments other than Fedora 44 and Fedora 45 (Ubuntu gjs, other GNOME releases). Fedora 44 (GNOME 50) was
+  added by `specs/gnome50-support` FR-1308/FR-1310 on 2027-01-01.
 - Changes to the existing Go jobs (build, vet, gofmt, test, govulncheck).
 - The remote behaviour of the VM scripts (copy over ssh, clean-up): unchanged; only a local mode is added.
 
@@ -43,7 +46,9 @@ reproduced on preppy-vm in a container.
   both modes MUST exit 1.
 - **FR-1203** CI jobs: `.github/workflows/ci.yml` MUST run two jobs, `extension` and `gui`, on `push`,
   `pull_request`, `schedule` and `workflow_dispatch`. Both MUST run in a `registry.fedoraproject.org/fedora:45`
-  image pinned by digest (the pin comment names the image and release), in their own project directory, and
+  image pinned by digest (the pin comment names the image and release), and, as a matrix of the same job, in a
+  `registry.fedoraproject.org/fedora:44` image pinned the same way (amended by `specs/gnome50-support` FR-1308 on
+  2027-01-01), in their own project directory, and
   call that project's `tools/unit-test.sh --local`. The existing `check` job MUST stay unchanged and the new
   jobs MUST NOT depend on it. `permissions: contents: read` and `persist-credentials: false` MUST be kept.
 - **FR-1204** Packages: the container MUST install only the Fedora packages needed (`gjs`, `make`, `git`,
@@ -52,7 +57,8 @@ reproduced on preppy-vm in a container.
 - **FR-1205** GUI static check: the `gui` job MUST run `make check-desktop`; if it fails, the job MUST fail.
 - **FR-1206** Extension metadata check: the `extension` job MUST verify, with gjs (an ESM module run with
   `gjs -m`, `tools/check-metadata.js`; no extra package), that `metadata.json` is valid JSON, has a non-empty string `uuid`, and has a `shell-version` array
-  containing `"51"`. If any check fails, the job MUST fail.
+  containing `"50"` and `"51"` (amended by `specs/gnome50-support` FR-1302/FR-1310 on 2027-01-01; before: `"51"`).
+  If any check fails, the job MUST fail.
 - **FR-1207** `make dist` check: both jobs MUST run `make dist` and verify the archive: it exists and contains
   no `tests/`, `tools/`, `logs/`, `.claude/`, `AGENTS.md` or `SECURITY_*.md`; the extension archive also
   contains every file of `EXT_FILES` in its Makefile. Otherwise the job MUST fail.
@@ -80,7 +86,8 @@ reproduced on preppy-vm in a container.
 - **AC-1205** (FR-1205) Given an invalid key in the `.desktop` file (temporary), When the `gui` job runs, Then
   `make check-desktop` fails and the job is red.
 - **AC-1206** (FR-1206) Given `metadata.json` with, in turn, (a) broken JSON, (b) no `uuid`, (c)
-  `shell-version` `["50"]`, When the check runs, Then the job fails in all three cases; with the current file
+  `shell-version` `["50"]`, (d) `shell-version` `["51"]` (d added by `specs/gnome50-support`), When the check
+  runs, Then the job fails in all four cases; with the current file
   the check passes.
 - **AC-1207** (FR-1207) Given a clean checkout, When `make dist` and the archive check run, Then the archive
   exists, no forbidden path is in it, and the extension archive contains all five `EXT_FILES`.

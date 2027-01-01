@@ -4,7 +4,7 @@ GNOME Shell extension for Preppy. It reads the current windows on request and
 places windows; it does not subscribe to window events. The Preppy daemon talks
 to it over D-Bus.
 
-Targets GNOME Shell 51.
+Targets GNOME Shell 50 and 51.
 
 ## Install
 

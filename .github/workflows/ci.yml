@@ -56,17 +56,28 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
-  # The GJS jobs (preppy/specs/ci-js-tests). They run in the target environment, Fedora 45;
-  # the image is pinned to its multi-arch index digest and updated by hand. The packages are
+  # The GJS jobs (preppy/specs/ci-js-tests). They run in the target environments, Fedora 45
+  # (GNOME 51) and Fedora 44 (GNOME 50, preppy/specs/gnome50-support FR-1308), as a matrix;
+  # each image is pinned to its multi-arch index digest and updated by hand. The packages are
   # installed before the checkout: without git in the container, actions/checkout downloads the
   # tree without .git and `make dist` (git ls-files) fails. Reproduce on preppy-vm: see the
   # AGENTS.md of the project.
   extension:
+    name: extension (fedora ${{ matrix.fedora }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fedora: 45
+            # registry.fedoraproject.org/fedora:45 (index, pulled 2027-01-01)
+            image: registry.fedoraproject.org/fedora:45@sha256:e6211d5eccca3efae455f5935b36c2a359b3e4a0d2350287f261786f84f13a2e
+          - fedora: 44
+            # registry.fedoraproject.org/fedora:44 (index, pulled 2027-01-01)
+            image: registry.fedoraproject.org/fedora:44@sha256:0bcd9520960a6117fc458a2669c4ce40df328334edb48fa8d1b3e98510b2a24c
     container:
-      # registry.fedoraproject.org/fedora:45 (index, pulled 2027-01-01)
-      image: registry.fedoraproject.org/fedora:45@sha256:e6211d5eccca3efae455f5935b36c2a359b3e4a0d2350287f261786f84f13a2e
+      image: ${{ matrix.image }}
     defaults:
       run:
         shell: bash
@@ -109,11 +120,21 @@ jobs:
           exit $missing
 
   gui:
+    name: gui (fedora ${{ matrix.fedora }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - fedora: 45
+            # registry.fedoraproject.org/fedora:45 (index, pulled 2027-01-01)
+            image: registry.fedoraproject.org/fedora:45@sha256:e6211d5eccca3efae455f5935b36c2a359b3e4a0d2350287f261786f84f13a2e
+          - fedora: 44
+            # registry.fedoraproject.org/fedora:44 (index, pulled 2027-01-01)
+            image: registry.fedoraproject.org/fedora:44@sha256:0bcd9520960a6117fc458a2669c4ce40df328334edb48fa8d1b3e98510b2a24c
     container:
-      # registry.fedoraproject.org/fedora:45 (index, pulled 2027-01-01)
-      image: registry.fedoraproject.org/fedora:45@sha256:e6211d5eccca3efae455f5935b36c2a359b3e4a0d2350287f261786f84f13a2e
+      image: ${{ matrix.image }}
     defaults:
       run:
         shell: bash

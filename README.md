@@ -30,12 +30,12 @@ What Preppy adds compared with
 | Reopen documents, Files locations and terminal directories | ✅ where supported | ❌ [^1] |
 | **Other** | | |
 | Command-line client | ✅ | ❌ |
-| GNOME Shell 51 | ✅ | ❌ up to 49 |
+| GNOME Shell 50 and 51 | ✅ | ❌ up to 49 |
 
 [^1]: Except arguments of applications without a `.desktop` file, which AWSM
     starts again from the saved command line.
 
-Preppy requires GNOME Shell 51 on Wayland. The table lists differences only
+Preppy requires GNOME Shell 50 or 51 on Wayland. The table lists differences only
 and was checked against AWSM version 53 in December 2026.
 
 ## Repository layout

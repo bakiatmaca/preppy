@@ -26,12 +26,13 @@ BuildRequires:  make
 # %%check: the GUI's .desktop file (specs/gui FR-815)
 BuildRequires:  desktop-file-utils
 
-Requires:       gnome-shell >= 51
+# GNOME 50 (Fedora 44) and GNOME 51 (Fedora 45): specs/gnome50-support FR-1304.
+Requires:       gnome-shell >= 50
 # The GUI (preppy-gui) is a GJS application on GTK 4 and libadwaita >= 1.5
-# (Adw.AlertDialog). gnome-shell >= 51 already requires gjs, gtk4 and
-# libadwaita >= 1.5.0 (Fedora 45); naming the libraries here is an rpmlint
-# error (explicit-lib-dependency), also as typelib paths, and Fedora 45 has no
-# typelib() provides.
+# (Adw.AlertDialog). gnome-shell >= 50 already requires gjs, gtk4 and
+# libadwaita >= 1.5.0 (Fedora 44 and 45); naming the libraries here is an
+# rpmlint error (explicit-lib-dependency), also as typelib paths, and Fedora 45
+# has no typelib() provides.
 Requires:       gjs
 Requires:       hicolor-icon-theme
 
