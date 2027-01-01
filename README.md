@@ -95,7 +95,8 @@ Daemon/extension contract: [preppy/docs/protocol.md](preppy/docs/protocol.md) ·
 CLI usage: [preppy/README.md](preppy/README.md) ·
 GUI requirements: [preppy/specs/gui/requirements.md](preppy/specs/gui/requirements.md),
 [preppy/specs/profile-edit/requirements.md](preppy/specs/profile-edit/requirements.md),
-[preppy/specs/profile-reorder/requirements.md](preppy/specs/profile-reorder/requirements.md) ·
+[preppy/specs/profile-reorder/requirements.md](preppy/specs/profile-reorder/requirements.md),
+[preppy/specs/autostart-profile/requirements.md](preppy/specs/autostart-profile/requirements.md) ·
 Installation and packaging: [preppy/INSTALL.md](preppy/INSTALL.md)
 
 License: GPL-2.0-or-later (see [COPYING](COPYING)).

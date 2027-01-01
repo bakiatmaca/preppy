@@ -131,7 +131,7 @@ license, the README and `/usr/lib/.build-id/` links:
 | `/usr/lib/systemd/user/preppyd.service` | 0644 |
 | `/usr/share/gnome-shell/extensions/preppy@bakiatmaca.github.io/` (`metadata.json`, `extension.js`, `callerCheck.js`, `placement.js`, `placeWindow.js`) | 0644 |
 | `/usr/bin/preppy-gui` | 0755 |
-| `/usr/share/preppy-gui/src/` (`main.js`, `mainWindow.js`, `stopWindow.js`, `addWindow.js`, `ui.js`, `daemonClient.js`, `extensionState.js`, `text.js`, `messages.js`, `order.js`, `reorder.js`) | 0644 |
+| `/usr/share/preppy-gui/src/` (`main.js`, `mainWindow.js`, `stopWindow.js`, `addWindow.js`, `ui.js`, `daemonClient.js`, `extensionState.js`, `text.js`, `messages.js`, `order.js`, `reorder.js`, `autostart.js`) | 0644 |
 | `/usr/share/applications/io.github.bakiatmaca.Preppy.Gui.desktop` | 0644 |
 | `/usr/share/icons/hicolor/scalable/apps/io.github.bakiatmaca.Preppy.Gui.svg` | 0644 |
 | `/usr/share/icons/hicolor/symbolic/apps/io.github.bakiatmaca.Preppy.Gui-symbolic.svg` | 0644 |
