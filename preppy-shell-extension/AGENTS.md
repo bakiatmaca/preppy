@@ -5,6 +5,12 @@ Contract with the daemon: ../preppy/docs/protocol.md
 
 ## Commands
 - Test (in a VM, using a nested headless shell): `tools/nested-test.sh`
+- Unit tests (pure modules, `gjs -m`): `tools/unit-test.sh` (copies to the VM and runs there) or
+  `tools/unit-test.sh --local` (where gjs is installed: CI, a Fedora 45 container, the VM)
+- Metadata check: `gjs -m tools/check-metadata.js metadata.json`
+- CI: job `extension` in `../.github/workflows/ci.yml` (owner: preppy, `../preppy/specs/ci-js-tests`).
+  Reproduce on the VM: run the job's `run:` steps with `podman run --rm` in the image pinned there,
+  on a temporary copy of the repository with `.git`; delete the copy afterwards.
 
 ## Rules
 - Target: GNOME Shell 51 (gnome-shell 51.1, mutter 51.2). Do not write APIs from memory; 

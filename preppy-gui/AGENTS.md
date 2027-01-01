@@ -5,7 +5,10 @@ Requirements: ../preppy/specs/gui/requirements.md · Tasks: ../preppy/specs/gui/
 Contract with the daemon: ../preppy/docs/protocol.md §3
 
 ## Commands
-- Unit tests (GTK-free modules, on the VM with `gjs -m`): `tools/unit-test.sh`
+- Unit tests (GTK-free modules, `gjs -m`): `tools/unit-test.sh` (copies to the VM and runs there) or
+  `tools/unit-test.sh --local` (where gjs is installed: CI, a Fedora 45 container, the VM)
+- CI: job `gui` in `../.github/workflows/ci.yml` (owner: preppy, `../preppy/specs/ci-js-tests`): unit tests,
+  `make check-desktop`, `make dist` check. Reproduce on the VM as in `../preppy-shell-extension/AGENTS.md`.
 - Install tree: `make install DESTDIR=<dir>`; `.desktop` check: `make check-desktop` (on the VM)
 - `src/messages.js` is generated: `cd ../preppy && go test ./internal/extproto/ -run TestGUIMessages -update-gui`
 
