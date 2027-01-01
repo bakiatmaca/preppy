@@ -180,3 +180,20 @@
 - The package name `preppy` was kept (user decision 2026-12-15): in the Fedora 45 (fedora, updates) repositories there is no package named `*preppy*`, no package providing `preppy`/`python3dist(preppy)` and none providing `/usr/bin/preppy*`, `ppsave`, `pprestore`. The only known name outside Fedora: ReportLab's `preppy` Python library (from memory, not verified); in Fedora it would be named `python3-preppy`. The remaining theoretical risk is the command name (`~/.local/bin/preppy` through `pip install --user`), not the package name. Renaming after release needs `Obsoletes:`/`Provides:`.
 - Suggestions for design.md (written to the user, the file is not changed).
 - FR-409: K15 and the installation bullet updated, K18 and the locked-screen risk added to `docs/design.md` (the user asked for the change, 2026-12-16).
+
+#### T-417 · `make dist` stops when git cannot list the files (P, E, G) — ✅ done (2027-01-01)
+- **Found by:** `specs/ci-js-tests` T-1207, run 1: in the CI container git refused the checkout ("dubious
+  ownership"); `make dist` still exited 0 and packed an empty archive, because the pipe
+  `git ls-files | grep | tar` takes the status of `tar` only.
+- **Files:** `Makefile` (P), `../preppy-shell-extension/Makefile` (E), `../preppy-gui/Makefile` (G): a first
+  recipe line in `dist`, `git ls-files --error-unmatch Makefile >/dev/null` (fails if git cannot read the
+  repository or the Makefile is not tracked), with the message `make dist: git cannot list the tracked files`.
+  No `pipefail`: the recipes stay POSIX `sh`.
+- **Covers:** FR-405 (the archive is never built from an empty file list). User decision 2027-01-01 (option 3:
+  fix the defect, keep `make dist` and the CI check).
+- **Verification:** in a temporary copy with `.git`: `make dist` in the three projects → exit 0, archive with
+  files (P with `vendor/`); in the same copy without `.git` → exit 2, the message, no archive.
+- **Result (2027-01-01):** with `.git`: E exit 0 (8 entries), G exit 0 (17 entries), P exit 0 (382 `vendor/`
+  entries; `GOCACHE` in a temporary directory, `GOPROXY=off`, because the sandbox cannot write
+  `~/.cache/go-build`). Without `.git`: E, G, P exit 2, `make dist: git cannot list the tracked files`,
+  no archive.
