@@ -47,12 +47,12 @@ reproduced on preppy-vm in a container.
   call that project's `tools/unit-test.sh --local`. The existing `check` job MUST stay unchanged and the new
   jobs MUST NOT depend on it. `permissions: contents: read` and `persist-credentials: false` MUST be kept.
 - **FR-1204** Packages: the container MUST install only the Fedora packages needed (`gjs`, `make`, `git`,
-  `tar`, `gzip`, `desktop-file-utils`, and `jq` or an equivalent), listed explicitly in the workflow. Nothing
-  MUST be downloaded from any other source (npm, pip, curl).
+  `tar`, `gzip`, `desktop-file-utils`), listed explicitly in the workflow. Nothing MUST be downloaded from
+  any other source (npm, pip, curl).
 - **FR-1205** GUI static check: the `gui` job MUST run `make check-desktop`; if it fails, the job MUST fail.
-- **FR-1206** Extension metadata check: the `extension` job MUST verify that `metadata.json` is valid JSON,
-  has a non-empty string `uuid`, and has a `shell-version` array containing `"51"`. If any check fails, the
-  job MUST fail.
+- **FR-1206** Extension metadata check: the `extension` job MUST verify, with `gjs -c` (no extra package),
+  that `metadata.json` is valid JSON, has a non-empty string `uuid`, and has a `shell-version` array
+  containing `"51"`. If any check fails, the job MUST fail.
 - **FR-1207** `make dist` check: both jobs MUST run `make dist` and verify the archive: it exists and contains
   no `tests/`, `tools/`, `logs/`, `.claude/`, `AGENTS.md` or `SECURITY_*.md`; the extension archive also
   contains every file of `EXT_FILES` in its Makefile. Otherwise the job MUST fail.
@@ -94,9 +94,10 @@ reproduced on preppy-vm in a container.
   the owner of CI (`preppy/`, `specs/ci-js-tests`) are written in them.
 
 ## Open questions
-- `jq` or `gjs -c` for the metadata check (FR-1204, FR-1206)? `gjs -c` needs no extra package.
-- Who updates the image digest: by hand, or Renovate/Dependabot (Dependabot supports container images but
-  needs a new configuration file)?
-- git inside the container: if the checkout owner differs from the container user, git may report
-  "dubious ownership"; `safe.directory` may be needed (`make dist` depends on git).
-- Path filter: run the new jobs on every push, or only when the project directory changes (`paths:`)?
+None open. Decided (2027-01-01, user):
+- [x] Metadata check (FR-1206): `gjs -c`, no `jq` (FR-1204 lists no `jq`).
+- [x] Image digest: updated by hand, like the action pins; no Dependabot/Renovate.
+- [x] git "dubious ownership" in the container: if it occurs, `git config --global --add safe.directory`
+  for the checkout directory only, at the start of the job; to be verified in the design.
+- [x] Triggers: the new jobs run on every push (no `paths:` filter); `src/messages.js` of the GUI is
+  generated from preppy/, so a change there can affect the GUI.
